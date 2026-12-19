@@ -112,4 +112,7 @@ class Prefs(ctx: Context) {
     var dark: Boolean get() = p.getBoolean("dark", false); set(v) = p.edit().putBoolean("dark", v).apply()
     var preReminder: Boolean get() = p.getBoolean("pre", true); set(v) = p.edit().putBoolean("pre", v).apply()
     var repeatReminder: Boolean get() = p.getBoolean("repeat", true); set(v) = p.edit().putBoolean("repeat", v).apply()
+    var theme: String get() = p.getString("theme", "ocean") ?: "ocean"; set(v) = p.edit().putString("theme", v).apply()
+    var autoUpdate: Boolean get() = p.getBoolean("autoupd", true); set(v) = p.edit().putBoolean("autoupd", v).apply()
+    var lastUpdateCheck: Long get() = p.getLong("updcheck", 0); set(v) = p.edit().putLong("updcheck", v).apply()
 }

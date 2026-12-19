@@ -95,4 +95,11 @@ class DawayaLogicTest {
         assertThrows(IllegalArgumentException::class.java) {
             backupFromJson("""{"app":"other","version":1,"medications":[],"logs":[]}""") }
     }
+
+    @Test fun versionComparison() {
+        assertTrue(compareVersions("1.1.0", "1.0.3") > 0)
+        assertTrue(compareVersions("v1.0.3", "1.0.3") == 0)
+        assertTrue(compareVersions("1.0.2", "1.0.3") < 0)
+        assertTrue(compareVersions("2.0", "1.9.9") > 0)
+    }
 }

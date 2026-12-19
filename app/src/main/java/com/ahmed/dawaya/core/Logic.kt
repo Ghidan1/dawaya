@@ -258,3 +258,14 @@ fun backupFromJson(text: String): Pair<List<Medication>, List<DoseLog>> {
 
 /** Whole days until stock ends, rounded up, for display. */
 fun stockDaysDisplay(med: Medication): Int? = stockDaysLeft(med)?.let { ceil(it).toInt() }
+
+/** Compare dotted versions: >0 if [a] newer than [b]. */
+fun compareVersions(a: String, b: String): Int {
+    val pa = a.trim().removePrefix("v").split(".").map { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+    val pb = b.trim().removePrefix("v").split(".").map { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+    for (i in 0 until maxOf(pa.size, pb.size)) {
+        val d = pa.getOrElse(i) { 0 } - pb.getOrElse(i) { 0 }
+        if (d != 0) return d
+    }
+    return 0
+}
