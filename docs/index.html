@@ -6,69 +6,89 @@
 <title>دوايا — متابع أدوية بسيط وخفيف</title>
 <meta name="description" content="دوايا: متابع أدوية بسيط وخفيف، تنبيهات جرعات وسجل التزام وودجت تفاعلية وثيمات، بياناتك على موبايلك.">
 <style>
-  :root{--ocean:#0A4D7A;--bright:#1283C4;--soft:#E1F0F8;--amber:#F0A63C;--ink:#1A2B36}
+  :root{--ocean:#0A4D7A;--bright:#1283C4;--amber:#F0A63C;--ink:#1A2B36}
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,'Segoe UI',Tahoma,sans-serif;color:var(--ink);
-       background:linear-gradient(180deg,#F7FAFC,#EDF5FA);line-height:1.8;overflow-x:hidden}
+       background:linear-gradient(180deg,#F7FAFC,#EDF5FA);line-height:1.75;overflow-x:hidden}
   header{position:relative;background:linear-gradient(160deg,var(--ocean),var(--bright) 70%,#3AA7DE);
-         color:#fff;text-align:center;padding:64px 20px 54px;overflow:hidden}
-  header::before,header::after{content:"💊";position:absolute;font-size:90px;opacity:.14;animation:float 7s ease-in-out infinite}
-  header::before{top:16px;inset-inline-start:6%}
-  header::after{bottom:6px;inset-inline-end:7%;animation-delay:-3s}
-  @keyframes float{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-18px) rotate(8deg)}}
-  header .icon{font-size:72px;display:inline-block;animation:float 5s ease-in-out infinite}
-  header h1{margin:6px 0 4px;font-size:52px;letter-spacing:.5px}
-  header p{margin:0 auto;max-width:580px;opacity:.94;font-size:19px}
-  .download{display:inline-block;margin-top:28px;background:#fff;color:var(--ocean);font-weight:800;font-size:20px;
-    padding:15px 40px;border-radius:999px;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.2);
+         color:#fff;text-align:center;padding:44px 20px 40px;overflow:hidden}
+  header::before,header::after{content:"💊";position:absolute;font-size:80px;opacity:.14;animation:float 7s ease-in-out infinite}
+  header::before{top:10px;inset-inline-start:5%}
+  header::after{bottom:2px;inset-inline-end:6%;animation-delay:-3s}
+  @keyframes float{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-16px) rotate(8deg)}}
+  header .icon{font-size:58px;display:inline-block;animation:float 5s ease-in-out infinite}
+  header h1{margin:2px 0;font-size:46px}
+  header p{margin:0 auto;max-width:560px;opacity:.94;font-size:18px}
+  .download{display:inline-block;margin-top:22px;background:#fff;color:var(--ocean);font-weight:800;font-size:19px;
+    padding:14px 38px;border-radius:999px;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.2);
     transition:transform .25s,box-shadow .25s}
   .download:hover{transform:translateY(-3px) scale(1.03);box-shadow:0 14px 30px rgba(0,0,0,.25)}
-  .meta{margin-top:14px;font-size:14px;opacity:.88}
-  main{max-width:920px;margin:0 auto;padding:10px 20px}
-  h2{color:var(--ocean);margin:44px 0 14px;font-size:30px}
-  /* Flash cards */
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;perspective:900px}
-  .card{background:#fff;border:1px solid #DCE9F2;border-radius:22px;padding:22px;
-        box-shadow:0 4px 14px rgba(10,77,122,.06);
-        opacity:0;transform:translateY(34px) rotateX(10deg);
-        transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.25,1),box-shadow .3s}
-  .card.show{opacity:1;transform:none}
-  .card:hover{transform:translateY(-6px) rotate(-.6deg);box-shadow:0 16px 32px rgba(10,77,122,.16)}
-  .card .emoji{font-size:36px;display:block;margin-bottom:8px}
-  .card h3{margin:0 0 6px;color:var(--ocean);font-size:20px}
+  .meta{margin-top:12px;font-size:14px;opacity:.88}
+  main{max-width:920px;margin:0 auto;padding:6px 16px}
+  h2{color:var(--ocean);margin:30px 0 8px;font-size:26px;text-align:center}
+  /* Flash-card carousel */
+  .carousel{position:relative}
+  .track{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;
+         padding:14px 8px 18px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .track::-webkit-scrollbar{display:none}
+  .card{flex:0 0 min(78%,320px);scroll-snap-align:center;background:#fff;border:1px solid #DCE9F2;
+        border-radius:24px;padding:26px 24px;text-align:center;min-height:210px;
+        box-shadow:0 8px 22px rgba(10,77,122,.10);transition:transform .35s,box-shadow .35s;
+        transform:scale(.94);opacity:.75}
+  .card.active{transform:scale(1.02) rotate(-.5deg);opacity:1;box-shadow:0 18px 36px rgba(10,77,122,.20)}
+  .card .emoji{font-size:46px;display:block;margin-bottom:8px}
+  .card h3{margin:0 0 6px;color:var(--ocean);font-size:21px}
   .card p{margin:0;color:#44555F}
-  .themes{display:flex;gap:12px;flex-wrap:wrap}
-  .theme{width:74px;text-align:center;font-size:13px;color:#44555F}
-  .theme .dot{width:54px;height:54px;border-radius:18px;margin:0 auto 6px;box-shadow:inset 0 -10px 18px rgba(0,0,0,.12);
-              transition:transform .3s}
-  .theme:hover .dot{transform:scale(1.12) rotate(-4deg)}
-  .panel{background:#fff;border:1px solid #DCE9F2;border-radius:22px;padding:8px 26px 20px;
-         opacity:0;transform:translateY(34px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.25,1)}
-  .panel.show{opacity:1;transform:none}
-  .note{background:#FFF3DF;border:1px solid var(--amber);border-radius:16px;padding:14px 18px}
-  footer{text-align:center;color:#6B7B85;padding:36px 20px 48px;font-size:14px}
+  .nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:44px;height:44px;border:none;
+       border-radius:50%;background:#fff;color:var(--ocean);font-size:22px;cursor:pointer;
+       box-shadow:0 6px 16px rgba(10,77,122,.25);transition:transform .2s}
+  .nav:hover{transform:translateY(-50%) scale(1.12)}
+  .nav.prev{inset-inline-start:-4px}.nav.next{inset-inline-end:-4px}
+  .dots{text-align:center;margin-top:2px}
+  .dots button{width:10px;height:10px;border-radius:50%;border:none;background:#BCD6E8;margin:0 4px;cursor:pointer;padding:0;transition:all .3s}
+  .dots button.on{width:28px;border-radius:99px;background:var(--bright)}
+  .hint{text-align:center;color:#7A8B95;font-size:13px;margin:0}
+  .themes{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;padding:6px 0 4px}
+  .theme{width:70px;text-align:center;font-size:13px;color:#44555F}
+  .theme .dot{width:52px;height:52px;border-radius:17px;margin:0 auto 5px;box-shadow:inset 0 -10px 18px rgba(0,0,0,.12);transition:transform .3s}
+  .theme:hover .dot{transform:scale(1.14) rotate(-5deg)}
+  details{background:#fff;border:1px solid #DCE9F2;border-radius:18px;padding:4px 22px;margin:12px 0;
+          box-shadow:0 4px 14px rgba(10,77,122,.05)}
+  summary{cursor:pointer;font-weight:800;color:var(--ocean);font-size:19px;padding:14px 0;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"＋";float:left;color:var(--bright)}
+  details[open] summary::after{content:"－"}
+  details p{margin:0 0 16px;color:#33454F}
+  .note{background:#FFF3DF;border:1px solid var(--amber);border-radius:14px;padding:10px 16px}
+  footer{text-align:center;color:#6B7B85;padding:26px 20px 40px;font-size:14px}
   a{color:var(--bright)}
-  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.card,.panel{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <header>
   <div class="icon">💊</div>
   <h1>دوايا</h1>
-  <p>متابع أدوية بسيط وخفيف: جرعاتك مرتبة بالساعة، تنبيه في ميعاد كل جرعة، وسجل التزام أسبوعي — من غير زحمة ومن غير حسابات.</p>
+  <p>متابع أدوية بسيط وخفيف: جرعاتك مرتبة بالساعة، وتنبيه في ميعاد كل جرعة — من غير زحمة ومن غير حسابات.</p>
   <a class="download" href="https://github.com/Ghidan1/dawaya/releases/latest/download/Dawaya.apk">⬇ تحميل Dawaya.apk</a>
   <div class="meta">أندرويد · حوالي 7 ميجا · عربي وإنجليزي · مجاني · تحديث تلقائي</div>
 </header>
 <main>
   <h2>بيعمل إيه؟ ✨</h2>
-  <div class="grid">
-    <div class="card"><span class="emoji">🗓️</span><h3>جرعات النهاردة</h3><p>جرعات اليوم مرتبة بالساعة، الجرعة الجاية مميزة، وزرين كبار: «أخدتها» و«أجلها»، وتراجع أحمر واضح لو غلطت.</p></div>
-    <div class="card"><span class="emoji">🔔</span><h3>تنبيهات في الميعاد</h3><p>إشعار عند كل جرعة بأزرار من الإشعار نفسه، تنبيه قبلها بـ5 دقائق، وإعادة لو مردتش.</p></div>
-    <div class="card"><span class="emoji">⏰</span><h3>مواعيد مرنة</h3><p>مرة أو مرتين أو 3 مرات، أو كل 4/6/8/12/24 ساعة، أيام أسبوع محددة، قبل أو بعد الأكل، كورس أو مستمر.</p></div>
-    <div class="card"><span class="emoji">📦</span><h3>تنبيه قبل النفاد</h3><p>سجّل الأقراص اللي عندك ودوايا ينبهك قبل ما الدوا يخلص بيومين.</p></div>
-    <div class="card"><span class="emoji">🪟</span><h3>ودجت جلاسية تفاعلية</h3><p>ودجت شفافة على الشاشة الرئيسية فيها جرعات اليوم، دوس على الجرعة تتسجل، ودوس تاني تتراجع.</p></div>
-    <div class="card"><span class="emoji">🎨</span><h3>ثيمات وسجل التزام</h3><p>ثيمات ملونة تختار منها، نسبة التزام أسبوعية، تحديث تلقائي، ونسخ احتياطي JSON لبياناتك.</p></div>
+  <div class="carousel">
+    <button class="nav prev" aria-label="السابق">›</button>
+    <div class="track" id="track">
+      <div class="card"><span class="emoji">🗓️</span><h3>جرعات النهاردة</h3><p>جرعات اليوم مرتبة بالساعة، الجرعة الجاية مميزة، وزرين كبار: «أخدتها» و«أجلها»، وتراجع أحمر واضح لو غلطت.</p></div>
+      <div class="card"><span class="emoji">🔔</span><h3>تنبيهات في الميعاد</h3><p>إشعار عند كل جرعة بأزرار من الإشعار نفسه، تنبيه قبلها بـ5 دقائق، وإعادة لو مردتش.</p></div>
+      <div class="card"><span class="emoji">⏰</span><h3>مواعيد مرنة</h3><p>مرة أو مرتين أو 3 مرات، أو كل 4/6/8/12/24 ساعة، أيام أسبوع محددة، قبل أو بعد الأكل، كورس أو مستمر.</p></div>
+      <div class="card"><span class="emoji">📦</span><h3>تنبيه قبل النفاد</h3><p>سجّل الأقراص اللي عندك ودوايا ينبهك قبل ما الدوا يخلص بيومين.</p></div>
+      <div class="card"><span class="emoji">🪟</span><h3>ودجت جلاسية تفاعلية</h3><p>ودجت شفافة صغيرة على الشاشة الرئيسية، دوس على الجرعة تتسجل، ودوس تاني تتراجع.</p></div>
+      <div class="card"><span class="emoji">🎨</span><h3>ثيمات وسجل التزام</h3><p>ثيمات ملونة، نسبة التزام أسبوعية، تحديث تلقائي في الخلفية، ونسخ احتياطي JSON.</p></div>
+    </div>
+    <button class="nav next" aria-label="التالي">‹</button>
   </div>
+  <div class="dots" id="dots"></div>
+  <p class="hint">اسحب يمين وشمال 👆</p>
 
   <h2>الثيمات 🎨</h2>
   <div class="themes">
@@ -82,38 +102,68 @@
     <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#F07818,#C75B12)"></div>تنفّس</div>
   </div>
 
-  <section class="panel">
-    <h2>التثبيت 📲</h2>
-    <p>نزّل ملف <b>Dawaya.apk</b> من الزر اللي فوق وثبّته. أندرويد ممكن يطلب السماح بالتثبيت من المتصفح أول مرة، دي خطوة عادية للتطبيقات خارج متجر Play. بعد التثبيت فعّل «التشغيل التلقائي» وخلي البطارية «بدون قيود» لدوايا من إعدادات الموبايل عشان التنبيهات توصل في ميعادها، خصوصًا على موبايلات OPPO وXiaomi. التطبيق بيشيك على التحديثات تلقائيًا وينبهك بأي نسخة جديدة.</p>
-    <p class="note">⚠ دوايا متابع ومساعد تذكير فقط، وليس بديلًا عن إرشادات الطبيب أو الصيدلي. لا يقدّم أي نصائح طبية أو جرعات مقترحة.</p>
-  </section>
-
-  <section class="panel">
-    <h2>سياسة الخصوصية 🔒</h2>
-    <p>بيانات أدويتك وجرعاتك محفوظة على موبايلك فقط، ولا تُرسل لأي خادم. التطبيق لا يحتوي إعلانات ولا أدوات تتبع ولا حسابات مستخدمين. الاتصال الوحيد بالإنترنت هو التحقق الاختياري من وجود تحديث جديد على GitHub، ولا يتضمن أي بيانات شخصية أو طبية. النسخ الاحتياطي ملف JSON تصدّره وتشاركه بنفسك متى شئت.</p>
-  </section>
-
-  <section class="panel">
-    <h2>شروط الاستخدام 📜</h2>
+  <details>
+    <summary>📲 التثبيت</summary>
+    <p>نزّل <b>Dawaya.apk</b> من الزر اللي فوق وثبّته. أندرويد ممكن يطلب السماح بالتثبيت من المتصفح أول مرة، دي خطوة عادية خارج متجر Play. بعد التثبيت فعّل «التشغيل التلقائي» وخلي البطارية «بدون قيود» لدوايا عشان التنبيهات والتحديثات توصل في ميعادها، خصوصًا على OPPO وXiaomi.</p>
+    <p class="note">⚠ دوايا متابع ومساعد تذكير فقط، وليس بديلًا عن إرشادات الطبيب أو الصيدلي.</p>
+  </details>
+  <details>
+    <summary>🔒 سياسة الخصوصية</summary>
+    <p>بيانات أدويتك وجرعاتك محفوظة على موبايلك فقط، ولا تُرسل لأي خادم. لا إعلانات ولا أدوات تتبع ولا حسابات. الاتصال الوحيد بالإنترنت هو التحقق الاختياري من وجود تحديث جديد على GitHub، ولا يتضمن أي بيانات شخصية أو طبية. النسخ الاحتياطي ملف JSON تصدّره وتشاركه بنفسك.</p>
+  </details>
+  <details>
+    <summary>📜 شروط الاستخدام</summary>
     <p>باستخدامك دوايا أنت توافق على أن التطبيق أداة تذكير وتنظيم فقط، وأن مسؤولية الالتزام بتعليمات الطبيب والصيدلي تقع عليك. التنبيهات قد تتأخر أو لا تصل بسبب إعدادات البطارية أو نظام التشغيل، فلا تعتمد على التطبيق وحده في الأدوية الحرجة. يُقدَّم التطبيق «كما هو» دون أي ضمانات، ولا يتحمل المطوّر مسؤولية أي ضرر ناتج عن جرعة فائتة أو معلومة مُدخلة بشكل خاطئ.</p>
-  </section>
-
-  <section class="panel">
-    <h2>حقوق الملكية ©</h2>
+  </details>
+  <details>
+    <summary>© حقوق الملكية</summary>
     <p>© 2026 أحمد غيضان. جميع الحقوق محفوظة. اسم «دوايا» وشعاره وتصميم التطبيق ملك لصاحبه، ولا يجوز إعادة نشر التطبيق أو بيعه أو تعديله وتوزيعه دون إذن كتابي. الكود المصدري متاح على <a href="https://github.com/Ghidan1/dawaya">GitHub</a> للاطلاع.</p>
-  </section>
+  </details>
 </main>
 <footer>دوايا — صُنع بحب في مصر 🇪🇬 · <a href="https://github.com/Ghidan1/dawaya/releases">كل الإصدارات</a></footer>
 <script>
-  const io = new IntersectionObserver(entries => {
-    entries.forEach((e, i) => {
-      if (e.isIntersecting) {
-        setTimeout(() => e.target.classList.add('show'), (i % 3) * 120);
-        io.unobserve(e.target);
-      }
-    });
-  }, {threshold: .15});
-  document.querySelectorAll('.card,.panel').forEach(el => io.observe(el));
+  const track = document.getElementById('track');
+  const cards = [...track.children];
+  const dotsBox = document.getElementById('dots');
+  let idx = 0, timer;
+  cards.forEach((_, i) => {
+    const b = document.createElement('button');
+    b.setAttribute('aria-label', 'كارت ' + (i + 1));
+    b.onclick = () => { go(i); restart(); };
+    dotsBox.appendChild(b);
+  });
+  const dots = [...dotsBox.children];
+  function go(i) {
+    idx = (i + cards.length) % cards.length;
+    cards[idx].scrollIntoView({behavior: 'smooth', inline: 'center', block: 'nearest'});
+    paint();
+  }
+  function paint() {
+    cards.forEach((c, i) => c.classList.toggle('active', i === idx));
+    dots.forEach((d, i) => d.classList.toggle('on', i === idx));
+  }
+  function restart() {
+    clearInterval(timer);
+    timer = setInterval(() => go(idx + 1), 3500);   // auto-advance like an album
+  }
+  document.querySelector('.nav.next').onclick = () => { go(idx + 1); restart(); };
+  document.querySelector('.nav.prev').onclick = () => { go(idx - 1); restart(); };
+  let scrollT;
+  track.addEventListener('scroll', () => {
+    clearTimeout(scrollT);
+    scrollT = setTimeout(() => {
+      const mid = track.scrollLeft + track.clientWidth / 2;
+      let best = 0, bd = 1e9;
+      cards.forEach((c, i) => {
+        const d = Math.abs(c.offsetLeft + c.clientWidth / 2 - mid);
+        if (d < bd) { bd = d; best = i; }
+      });
+      idx = best; paint();
+    }, 90);
+  }, {passive: true});
+  track.addEventListener('pointerdown', () => clearInterval(timer));
+  track.addEventListener('pointerup', restart);
+  paint(); restart();
 </script>
 </body>
 </html>

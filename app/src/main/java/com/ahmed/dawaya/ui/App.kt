@@ -39,6 +39,7 @@ import com.ahmed.dawaya.data.Prefs
 import com.ahmed.dawaya.notify.DoseActions
 import com.ahmed.dawaya.notify.Notify
 import com.ahmed.dawaya.notify.Update
+import com.ahmed.dawaya.notify.scheduleDailyUpdateCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -144,6 +145,7 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     var updateRelease by remember { mutableStateOf<Update.Release?>(null) }
     LaunchedEffect(Unit) {
+        scheduleDailyUpdateCheck(ctx)
         if (Prefs(ctx).autoUpdate) updateRelease = Update.check(ctx)
     }
     updateRelease?.let { rel ->
@@ -153,7 +155,7 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
                            else "Dawaya ${rel.version} is ready. Install it over your current version; your data stays.") },
             confirmButton = {
                 TextButton(onClick = {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Update.DOWNLOAD_URL)))
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
                     updateRelease = null
                 }) { Text(if (ar) "نزّل التحديث" else "Download update") }
             },
@@ -848,7 +850,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                     else -> if (ar) "نسختك هي الأحدث ✓" else "You're on the latest version ✓"
                 }
                 if (rel != null) ctx.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(Update.DOWNLOAD_URL)))
+                    Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
             }
         }, Modifier.fillMaxWidth()) {
             Text(if (ar) "التحقق من تحديث دلوقتي" else "Check for updates now")

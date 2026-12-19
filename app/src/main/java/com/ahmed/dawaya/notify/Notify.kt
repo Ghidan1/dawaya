@@ -233,7 +233,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { Notify.rescheduleAll(context) } finally { pending.finish() }
+            try { Notify.rescheduleAll(context); scheduleDailyUpdateCheck(context) } finally { pending.finish() }
         }
     }
 }
