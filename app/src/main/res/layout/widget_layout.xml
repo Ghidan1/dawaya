@@ -9,7 +9,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="دوايا 💊"
+        android:text="دوايا 💊 جرعات باقية النهاردة"
         android:textSize="15sp"
         android:textStyle="bold"
         android:textColor="#0A4D7A" />

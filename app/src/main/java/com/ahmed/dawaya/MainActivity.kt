@@ -15,7 +15,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.ahmed.dawaya.core.nextDose
+import com.ahmed.dawaya.core.doseInstances
+import java.time.LocalDate
 import com.ahmed.dawaya.data.DawayaDb
 import com.ahmed.dawaya.data.Prefs
 import com.ahmed.dawaya.notify.Notify
@@ -51,15 +52,20 @@ class DawayaWidget : AppWidgetProvider() {
                 val meds = dao.allMeds().map { it.toItem() }
                 val logs = dao.allLogs().map { it.toItem() }
                 val ar = Prefs(context).lang == "ar"
-                val next = nextDose(meds, logs, System.currentTimeMillis(), ZoneId.systemDefault())
+                val zone = ZoneId.systemDefault()
+                val today = LocalDate.now(zone)
+                val remaining = doseInstances(meds, logs, today, today, zone)
+                    .filter { !it.taken && !it.skipped }
+                val fmt = DateTimeFormatter.ofPattern("h:mm a", if (ar) Locale("ar") else Locale.ENGLISH)
                 val body = when {
                     meds.isEmpty() -> if (ar) "ضيف أول دوا من التطبيق" else "Add your first medication"
-                    next == null -> if (ar) "مفيش جرعات جاية ✓" else "No upcoming doses ✓"
-                    else -> {
-                        val fmt = DateTimeFormatter.ofPattern("h:mm a", if (ar) Locale("ar") else Locale.ENGLISH)
-                        val time = Instant.ofEpochMilli(next.effectiveAt).atZone(ZoneId.systemDefault()).format(fmt)
-                        (if (ar) "الجرعة الجاية: " else "Next: ") + "${next.med.name} — $time"
-                    }
+                    remaining.isEmpty() -> if (ar) "خلصت جرعات النهاردة كلها ✓" else "All today's doses done ✓"
+                    else -> remaining.take(6).joinToString("\n") { dose ->
+                        val time = Instant.ofEpochMilli(dose.effectiveAt).atZone(zone).format(fmt)
+                        "• ${dose.med.name} — $time"
+                    } + if (remaining.size > 6)
+                        "\n" + (if (ar) "و${remaining.size - 6} جرعات كمان…" else "and ${remaining.size - 6} more…")
+                    else ""
                 }
                 ids.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_layout)

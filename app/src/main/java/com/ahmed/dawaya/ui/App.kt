@@ -269,9 +269,10 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
                         Text(if (ar) "تخطي" else "Skip")
                     }
                 }
-            } else if (dose.taken) {
-                TextButton(onClick = onUndo) {
-                    Text(if (ar) "تراجع" else "Undo", color = Color.Gray)
+            } else {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onUndo, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text(if (ar) "↩ تراجع عن الجرعة دي" else "↩ Undo this dose", fontSize = 16.sp)
                 }
             }
         }
