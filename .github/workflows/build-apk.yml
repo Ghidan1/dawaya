@@ -1,0 +1,63 @@
+name: Build Dawaya APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: platform-tools platforms;android-34 platforms;android-35 build-tools;34.0.0
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.9
+      - name: Test and build APK
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
+      - name: Verify APK
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -lh "$APK"
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt2"
+          "$AAPT" dump badging "$APK" | grep -E "^(package|application|launchable-activity)"
+          "$AAPT" dump permissions "$APK" || true
+          if "$AAPT" dump permissions "$APK" | grep -q "android.permission.INTERNET"; then echo "INTERNET permission found - FAIL"; exit 1; fi
+          "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 "$APK" | tail -2
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK" | head -5
+          sha256sum "$APK"
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: dawaya-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Publish release v1.0.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Dawaya v1.0.0 — دوايا
+          body: |
+            دوايا v1.0.0 — متابع أدوية بسيط وخفيف، لوكال 100% من غير إنترنت:
+
+            - جرعات النهاردة مرتبة بالساعة، الجرعة الجاية مميزة، وزرين كبار: أخدتها / أجلها.
+            - إضافة دوا: الاسم والجرعة والمواعيد (مرة/مرتين/٣ مرات أو كل كام ساعة)، أيام الأسبوع، قبل/بعد الأكل، كورس أو مستمر، والأقراص المتبقية مع تنبيه قبل ما تخلص.
+            - إشعار في ميعاد كل جرعة بأزرار أخدتها/أجلها من الإشعار نفسه، وتنبيه قبلها بـ5 دقائق وإعادة لو مردتش.
+            - سجل التزام آخر 7 أيام ونسبة أسبوعية، ودجت للجرعة الجاية، نسخ احتياطي JSON.
+            - عربي وإنجليزي، وضع ليلي، حجم صغير.
+
+            حدود بصراحة: على ColorOS فعّل التشغيل التلقائي وخلي البطارية بدون قيود لدوايا واسمح بالتنبيهات الدقيقة عشان التنبيهات توصل في ميعادها. دوايا متابع تذكير بس، مش بديل عن إرشادات الطبيب أو الصيدلي.
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true

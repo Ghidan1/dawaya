@@ -1,0 +1,282 @@
+package com.ahmed.dawaya.notify
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.ahmed.dawaya.DawayaWidget
+import com.ahmed.dawaya.MainActivity
+import com.ahmed.dawaya.R
+import com.ahmed.dawaya.core.DoseInstance
+import com.ahmed.dawaya.core.DoseLog
+import com.ahmed.dawaya.core.DoseStatus
+import com.ahmed.dawaya.core.Medication
+import com.ahmed.dawaya.core.formatAmount
+import com.ahmed.dawaya.core.nextDoseOf
+import com.ahmed.dawaya.core.snoozedUntil
+import com.ahmed.dawaya.core.stockAfterTaken
+import com.ahmed.dawaya.data.DawayaDb
+import com.ahmed.dawaya.data.DoseLogEntity
+import com.ahmed.dawaya.data.MedicationEntity
+import com.ahmed.dawaya.data.Prefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+
+object Notify {
+    const val CHANNEL = "dawaya_doses"
+    const val ACTION_FIRE = "com.ahmed.dawaya.FIRE"
+    const val ACTION_PRE = "com.ahmed.dawaya.PRE"
+    const val ACTION_REPEAT = "com.ahmed.dawaya.REPEAT"
+    const val ACTION_TAKEN = "com.ahmed.dawaya.TAKEN"
+    const val ACTION_SNOOZE = "com.ahmed.dawaya.SNOOZE"
+    const val EXTRA_MED = "med_id"
+    const val EXTRA_AT = "scheduled_at"
+
+    // Alarm slots per medication (unique request codes avoid PendingIntent collisions)
+    private const val SLOT_MAIN = 0
+    private const val SLOT_PRE = 1
+    private const val SLOT_REPEAT = 2
+
+    fun ensureChannel(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "دوايا — الجرعات", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Medication dose reminders"
+                })
+        }
+    }
+
+    private fun pending(ctx: Context, action: String, medId: Long, at: Long, slot: Int): PendingIntent {
+        val intent = Intent(ctx, AlarmReceiver::class.java).setAction(action)
+            .putExtra(EXTRA_MED, medId).putExtra(EXTRA_AT, at)
+        val code = (medId * 100 + slot).toInt()
+        return PendingIntent.getBroadcast(
+            ctx, code, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun setAlarm(ctx: Context, at: Long, pi: PendingIntent) {
+        if (at <= System.currentTimeMillis()) return
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        try {
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    fun cancelFor(ctx: Context, medId: Long) {
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        am.cancel(pending(ctx, ACTION_FIRE, medId, 0, SLOT_MAIN))
+        am.cancel(pending(ctx, ACTION_PRE, medId, 0, SLOT_PRE))
+        am.cancel(pending(ctx, ACTION_REPEAT, medId, 0, SLOT_REPEAT))
+    }
+
+    /** Schedule the next dose alarm (+ optional -5min pre-reminder) for one medication. */
+    fun scheduleMed(ctx: Context, med: Medication, logs: List<DoseLog>) {
+        ensureChannel(ctx)
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        am.cancel(pending(ctx, ACTION_FIRE, med.id, 0, SLOT_MAIN))
+        am.cancel(pending(ctx, ACTION_PRE, med.id, 0, SLOT_PRE))
+        if (med.paused) return
+        val next = nextDoseOf(med, logs, System.currentTimeMillis(), ZoneId.systemDefault()) ?: return
+        setAlarm(ctx, next.effectiveAt, pending(ctx, ACTION_FIRE, med.id, next.scheduledAt, SLOT_MAIN))
+        if (Prefs(ctx).preReminder) {
+            val preAt = next.effectiveAt - 5 * 60_000L
+            if (preAt > System.currentTimeMillis()) {
+                setAlarm(ctx, preAt, pending(ctx, ACTION_PRE, med.id, next.scheduledAt, SLOT_PRE))
+            }
+        }
+    }
+
+    suspend fun rescheduleAll(ctx: Context) {
+        val dao = DawayaDb.get(ctx).dao()
+        val logs = dao.allLogs().map { it.toItem() }
+        dao.allMeds().map { it.toItem() }.forEach { scheduleMed(ctx, it, logs) }
+        DawayaWidget.refresh(ctx)
+    }
+
+    private fun notifId(medId: Long, at: Long): Int =
+        (medId * 1000 + (at / 60_000L % 900)).toInt()
+
+    fun showDose(ctx: Context, med: Medication, scheduledAt: Long, pre: Boolean = false, repeat: Boolean = false) {
+        ensureChannel(ctx)
+        val ar = Prefs(ctx).lang == "ar"
+        val open = PendingIntent.getActivity(
+            ctx, (med.id * 100 + 9).toInt(),
+            Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val doseText = "${formatAmount(med.amount)} × ${formLabel(med, ar)}"
+        val title = when {
+            pre -> if (ar) "بعد 5 دقايق: ${med.name}" else "In 5 minutes: ${med.name}"
+            repeat -> if (ar) "لسه ما أخدتش ${med.name}" else "Still not taken: ${med.name}"
+            else -> if (ar) "ميعاد ${med.name}" else "Time for ${med.name}"
+        }
+        val builder = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(doseText + foodSuffix(med, ar))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+        if (!pre) {
+            builder.addAction(0, if (ar) "أخدتها ✓" else "Taken",
+                pending(ctx, ACTION_TAKEN, med.id, scheduledAt, 3))
+            builder.addAction(0, if (ar) "أجلها 15 دقيقة" else "Snooze 15m",
+                pending(ctx, ACTION_SNOOZE, med.id, scheduledAt, 4))
+        }
+        try {
+            NotificationManagerCompat.from(ctx).notify(notifId(med.id, scheduledAt), builder.build())
+        } catch (e: SecurityException) { }
+    }
+
+    fun cancelNotification(ctx: Context, medId: Long, at: Long) {
+        NotificationManagerCompat.from(ctx).cancel(notifId(medId, at))
+    }
+
+    fun scheduleRepeat(ctx: Context, medId: Long, scheduledAt: Long) {
+        if (!Prefs(ctx).repeatReminder) return
+        setAlarm(ctx, System.currentTimeMillis() + 30 * 60_000L,
+            pending(ctx, ACTION_REPEAT, medId, scheduledAt, SLOT_REPEAT))
+    }
+
+    private fun formLabel(med: Medication, ar: Boolean): String = when (med.form.name) {
+        "TABLET" -> if (ar) "قرص" else "tablet"
+        "HALF_TABLET" -> if (ar) "نص قرص" else "half tablet"
+        "CAPSULE" -> if (ar) "كبسولة" else "capsule"
+        "SPOON" -> if (ar) "معلقة" else "spoon"
+        "DROPS" -> if (ar) "نقط" else "drops"
+        "INJECTION" -> if (ar) "حقنة" else "injection"
+        else -> if (ar) "بخاخ" else "inhaler"
+    }
+
+    private fun foodSuffix(med: Medication, ar: Boolean): String = when (med.food.name) {
+        "BEFORE_FOOD" -> if (ar) "، قبل الأكل" else ", before food"
+        "AFTER_FOOD" -> if (ar) "، بعد الأكل" else ", after food"
+        "BEDTIME" -> if (ar) "، قبل النوم" else ", at bedtime"
+        else -> ""
+    }
+}
+
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        val medId = intent.getLongExtra(Notify.EXTRA_MED, -1)
+        val at = intent.getLongExtra(Notify.EXTRA_AT, 0)
+        if (medId < 0) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val dao = DawayaDb.get(context).dao()
+                val med = dao.med(medId)?.toItem() ?: return@launch
+                val existing = dao.logFor(medId, at)?.toItem()
+                when (action) {
+                    Notify.ACTION_PRE -> {
+                        if (existing?.status != DoseStatus.TAKEN && existing?.status != DoseStatus.SKIPPED && !med.paused)
+                            Notify.showDose(context, med, at, pre = true)
+                    }
+                    Notify.ACTION_FIRE -> {
+                        if (existing?.status != DoseStatus.TAKEN && existing?.status != DoseStatus.SKIPPED && !med.paused) {
+                            Notify.showDose(context, med, at)
+                            Notify.scheduleRepeat(context, medId, at)
+                        }
+                        Notify.rescheduleAll(context)
+                    }
+                    Notify.ACTION_REPEAT -> {
+                        val snoozeActive = (existing?.snoozedUntil ?: 0) > System.currentTimeMillis()
+                        if (existing?.status != DoseStatus.TAKEN && existing?.status != DoseStatus.SKIPPED
+                            && !snoozeActive && !med.paused) {
+                            Notify.showDose(context, med, at, repeat = true)
+                        }
+                    }
+                    Notify.ACTION_TAKEN -> {
+                        val now = System.currentTimeMillis()
+                        val log = DoseLog(existing?.id ?: 0, medId, at, DoseStatus.TAKEN, takenAt = now)
+                        dao.upsertLog(DoseLogEntity.of(log))
+                        if (existing?.status != DoseStatus.TAKEN) {
+                            stockAfterTaken(med)?.let { dao.updateMed(MedicationEntity.of(med.copy(stockRemaining = it))) }
+                        }
+                        Notify.cancelNotification(context, medId, at)
+                        Notify.rescheduleAll(context)
+                    }
+                    Notify.ACTION_SNOOZE -> {
+                        val until = snoozedUntil(at, System.currentTimeMillis(), 15)
+                        val log = DoseLog(existing?.id ?: 0, medId, at, DoseStatus.SNOOZED, snoozedUntil = until)
+                        dao.upsertLog(DoseLogEntity.of(log))
+                        Notify.cancelNotification(context, medId, at)
+                        Notify.rescheduleAll(context)
+                    }
+                }
+            } finally { pending.finish() }
+        }
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try { Notify.rescheduleAll(context) } finally { pending.finish() }
+        }
+    }
+}
+
+/** Shared dose actions used by the UI (keeps stock + alarms consistent). */
+object DoseActions {
+    suspend fun markTaken(ctx: Context, dose: DoseInstance) {
+        val dao = DawayaDb.get(ctx).dao()
+        val now = System.currentTimeMillis()
+        dao.upsertLog(DoseLogEntity.of(
+            DoseLog(dose.log?.id ?: 0, dose.med.id, dose.scheduledAt, DoseStatus.TAKEN, takenAt = now)))
+        if (!dose.taken) {
+            stockAfterTaken(dose.med)?.let {
+                dao.updateMed(MedicationEntity.of(dose.med.copy(stockRemaining = it)))
+            }
+        }
+        Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)
+        Notify.rescheduleAll(ctx)
+    }
+
+    suspend fun undoTaken(ctx: Context, dose: DoseInstance) {
+        val dao = DawayaDb.get(ctx).dao()
+        dose.log?.let { dao.deleteLog(it.id) }
+        com.ahmed.dawaya.core.stockAfterUndo(dose.med)?.let {
+            dao.updateMed(MedicationEntity.of(dose.med.copy(stockRemaining = it)))
+        }
+        Notify.rescheduleAll(ctx)
+    }
+
+    suspend fun markSkipped(ctx: Context, dose: DoseInstance) {
+        val dao = DawayaDb.get(ctx).dao()
+        dao.upsertLog(DoseLogEntity.of(
+            DoseLog(dose.log?.id ?: 0, dose.med.id, dose.scheduledAt, DoseStatus.SKIPPED)))
+        Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)
+        Notify.rescheduleAll(ctx)
+    }
+
+    suspend fun snooze(ctx: Context, dose: DoseInstance, minutes: Int = 15) {
+        val dao = DawayaDb.get(ctx).dao()
+        val until = snoozedUntil(dose.scheduledAt, System.currentTimeMillis(), minutes)
+        dao.upsertLog(DoseLogEntity.of(
+            DoseLog(dose.log?.id ?: 0, dose.med.id, dose.scheduledAt, DoseStatus.SNOOZED, snoozedUntil = until)))
+        Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)
+        Notify.rescheduleAll(ctx)
+    }
+}

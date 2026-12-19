@@ -1,0 +1,780 @@
+package com.ahmed.dawaya.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.ahmed.dawaya.DawayaWidget
+import com.ahmed.dawaya.core.*
+import com.ahmed.dawaya.data.DawayaDb
+import com.ahmed.dawaya.data.MedicationEntity
+import com.ahmed.dawaya.data.Prefs
+import com.ahmed.dawaya.notify.DoseActions
+import com.ahmed.dawaya.notify.Notify
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// Ocean blue identity (Ahmed's pick over green), amber only for next dose / warnings.
+val Ocean = Color(0xFF0A4D7A)
+val OceanBright = Color(0xFF1283C4)
+val OceanSoft = Color(0xFFE1F0F8)
+val Amber = Color(0xFFF0A63C)
+val AmberSoft = Color(0xFFFFF3DF)
+val Ink = Color(0xFF1A2B36)
+
+private fun formLabel(form: DoseForm, ar: Boolean) = when (form) {
+    DoseForm.TABLET -> if (ar) "قرص" else "tablet"
+    DoseForm.HALF_TABLET -> if (ar) "نص قرص" else "half tablet"
+    DoseForm.CAPSULE -> if (ar) "كبسولة" else "capsule"
+    DoseForm.SPOON -> if (ar) "معلقة" else "spoon"
+    DoseForm.DROPS -> if (ar) "نقط" else "drops"
+    DoseForm.INJECTION -> if (ar) "حقنة" else "injection"
+    DoseForm.INHALER -> if (ar) "بخاخ" else "inhaler"
+}
+
+private fun foodLabel(food: FoodRelation, ar: Boolean) = when (food) {
+    FoodRelation.BEFORE_FOOD -> if (ar) "قبل الأكل" else "before food"
+    FoodRelation.AFTER_FOOD -> if (ar) "بعد الأكل" else "after food"
+    FoodRelation.BEDTIME -> if (ar) "قبل النوم" else "at bedtime"
+    FoodRelation.NONE -> ""
+}
+
+private fun timeText(epoch: Long, ar: Boolean): String =
+    Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("h:mm a", if (ar) Locale("ar") else Locale.ENGLISH))
+
+private fun minuteText(minute: Int, ar: Boolean): String {
+    val h = minute / 60; val m = minute % 60
+    val suffix = if (ar) (if (h < 12) "ص" else "م") else (if (h < 12) "AM" else "PM")
+    val h12 = if (h % 12 == 0) 12 else h % 12
+    return "%d:%02d %s".format(h12, m, suffix)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DawayaApp() {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    var lang by remember { mutableStateOf(prefs.lang) }
+    var dark by remember { mutableStateOf(prefs.dark) }
+    val ar = lang == "ar"
+    val scheme = if (dark || isSystemInDarkTheme() && prefs.dark) darkColorScheme(
+        primary = OceanBright, onPrimary = Color.White, background = Color(0xFF0E1A22),
+        surface = Color(0xFF16262F), onBackground = Color(0xFFE6F0F5), onSurface = Color(0xFFE6F0F5)
+    ) else lightColorScheme(
+        primary = Ocean, onPrimary = Color.White, background = Color(0xFFF7FAFC),
+        surface = Color.White, onBackground = Ink, onSurface = Ink
+    )
+    MaterialTheme(colorScheme = scheme) {
+        CompositionLocalProvider(
+            LocalLayoutDirection provides if (ar) LayoutDirection.Rtl else LayoutDirection.Ltr
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                MainScreen(ar,
+                    onLang = { lang = it; prefs.lang = it },
+                    dark = dark, onDark = { dark = it; prefs.dark = it })
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onDark: (Boolean) -> Unit) {
+    val ctx = LocalContext.current
+    val dao = remember { DawayaDb.get(ctx).dao() }
+    val meds by dao.medsFlow().collectAsState(initial = emptyList())
+    val logs by dao.logsFlow().collectAsState(initial = emptyList())
+    val medItems = meds.map { it.toItem() }
+    val logItems = logs.map { it.toItem() }
+    var tab by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf<Medication?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+
+    if (adding || editing != null) {
+        MedEditor(ar, editing, onClose = { adding = false; editing = null })
+        return
+    }
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                val tabs = listOf(
+                    "💊" to if (ar) "النهاردة" else "Today",
+                    "📋" to if (ar) "أدويتي" else "My meds",
+                    "📈" to if (ar) "السجل" else "Log",
+                    "⚙" to if (ar) "الإعدادات" else "Settings"
+                )
+                tabs.forEachIndexed { i, (icon, label) ->
+                    NavigationBarItem(selected = tab == i, onClick = { tab = i },
+                        icon = { Text(icon, fontSize = 18.sp) }, label = { Text(label) })
+                }
+            }
+        },
+        floatingActionButton = {
+            if (tab <= 1) FloatingActionButton(onClick = { adding = true },
+                containerColor = Ocean, contentColor = Color.White) { Text("+", fontSize = 26.sp) }
+        }
+    ) { pad ->
+        Box(Modifier.padding(pad)) {
+            when (tab) {
+                0 -> TodayScreen(ar, medItems, logItems, now, onAdd = { adding = true })
+                1 -> MedsScreen(ar, medItems, onEdit = { editing = it }, onAdd = { adding = true })
+                2 -> LogScreen(ar, medItems, logItems, now)
+                else -> SettingsScreen(ar, onLang, dark, onDark, medItems, logItems)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, now: Long, onAdd: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val doses = doseInstances(meds, logs, today, today, zone)
+    val week = doseInstances(meds, logs, today.minusDays(6), today, zone)
+    val adh = adherence(week, now)
+    val next = doses.firstOrNull { !it.taken && !it.skipped && it.effectiveAt > now }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(if (ar) "جرعات النهاردة" else "Today's doses",
+            fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ocean)
+        Text(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM",
+            if (ar) Locale("ar") else Locale.ENGLISH)), color = Color.Gray)
+        if (adh != null) {
+            Spacer(Modifier.height(10.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = OceanSoft),
+                shape = RoundedCornerShape(16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (ar) "التزامك الأسبوع ده" else "This week's adherence")
+                    Text("${(adh * 100).toInt()}%", fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp, color = Ocean)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (meds.isEmpty()) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                Text("💊", fontSize = 52.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(if (ar) "لسه مفيش أدوية" else "No medications yet", fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold)
+                Text(if (ar) "ضيف أول دوا وهنفكرك بكل جرعة في ميعادها"
+                     else "Add your first medication and we'll remind you", color = Color.Gray)
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = Ocean)) {
+                    Text(if (ar) "ضيف أول دوا" else "Add first medication", fontSize = 17.sp)
+                }
+            }
+        } else if (doses.isEmpty()) {
+            Text(if (ar) "مفيش جرعات النهاردة ✓" else "No doses today ✓",
+                fontSize = 18.sp, color = Color.Gray)
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(doses, key = { "${it.med.id}-${it.scheduledAt}" }) { dose ->
+                    DoseCard(ar, dose, now, isNext = dose == next,
+                        onTaken = { scope.launch(Dispatchers.IO) { DoseActions.markTaken(ctx, dose) } },
+                        onSnooze = { scope.launch(Dispatchers.IO) { DoseActions.snooze(ctx, dose) } },
+                        onSkip = { scope.launch(Dispatchers.IO) { DoseActions.markSkipped(ctx, dose) } },
+                        onUndo = { scope.launch(Dispatchers.IO) { DoseActions.undoTaken(ctx, dose) } })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean,
+                     onTaken: () -> Unit, onSnooze: () -> Unit, onSkip: () -> Unit, onUndo: () -> Unit) {
+    val missed = dose.isMissed(now)
+    val bg = when {
+        isNext -> AmberSoft
+        missed -> Color(0xFFFDECEC)
+        else -> MaterialTheme.colorScheme.surface
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = bg),
+        shape = RoundedCornerShape(18.dp),
+        modifier = if (isNext) Modifier.border(1.5.dp, Amber, RoundedCornerShape(18.dp)) else Modifier) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    Text(dose.med.name, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                        color = if (dose.taken) Color.Gray else Ink)
+                    val food = foodLabel(dose.med.food, ar)
+                    Text("${formatAmount(dose.med.amount)} × ${formLabel(dose.med.form, ar)}" +
+                        if (food.isEmpty()) "" else "، $food", color = Color.Gray)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(timeText(dose.effectiveAt, ar), fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold, color = Ocean)
+                    when {
+                        dose.taken -> Text(if (ar) "اتاخدت ✓" else "Taken ✓", color = Ocean)
+                        dose.skipped -> Text(if (ar) "اتخطت" else "Skipped", color = Color.Gray)
+                        isNext -> Text(if (ar) "الجرعة الجاية" else "Next dose",
+                            color = Color(0xFF9A6200), fontWeight = FontWeight.Bold)
+                        missed -> Text(if (ar) "فاتت" else "Missed", color = Color(0xFFB3261E),
+                            fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (!dose.taken && !dose.skipped) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onTaken, modifier = Modifier.weight(1f).height(50.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Ocean)) {
+                        Text(if (ar) "أخدتها" else "Taken", fontSize = 17.sp)
+                    }
+                    OutlinedButton(onClick = onSnooze, modifier = Modifier.weight(1f).height(50.dp)) {
+                        Text(if (ar) "أجلها" else "Snooze", fontSize = 17.sp)
+                    }
+                    if (missed) OutlinedButton(onClick = onSkip, modifier = Modifier.height(50.dp)) {
+                        Text(if (ar) "تخطي" else "Skip")
+                    }
+                }
+            } else if (dose.taken) {
+                TextButton(onClick = onUndo) {
+                    Text(if (ar) "تراجع" else "Undo", color = Color.Gray)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication) -> Unit, onAdd: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(if (ar) "أدويتي" else "My medications", fontSize = 26.sp,
+            fontWeight = FontWeight.Bold, color = Ocean)
+        Spacer(Modifier.height(12.dp))
+        if (meds.isEmpty()) {
+            Text(if (ar) "مفيش أدوية لسه، دوس + وضيف أول دوا" else "No medications yet — tap +",
+                color = Color.Gray)
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(meds, key = { it.id }) { med ->
+                Card(shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.clickable { onEdit(med) }) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(med.name, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            if (med.paused) Text(if (ar) "موقوف مؤقتًا" else "Paused",
+                                color = Color(0xFF9A6200), fontWeight = FontWeight.Bold)
+                        }
+                        val schedule = if (med.scheduleType == ScheduleType.TIMES)
+                            med.timesMinutes.sorted().joinToString(" · ") { minuteText(it, ar) }
+                        else if (ar) "كل ${med.intervalHours} ساعات من ${minuteText(med.intervalStartMinute, ar)}"
+                        else "every ${med.intervalHours}h from ${minuteText(med.intervalStartMinute, ar)}"
+                        Text("${formatAmount(med.amount)} × ${formLabel(med.form, ar)} — $schedule",
+                            color = Color.Gray)
+                        stockDaysDisplay(med)?.let { days ->
+                            Text(if (ar) "المتبقي يكفي حوالي $days يوم" else "Stock lasts ~$days days",
+                                color = if (stockWarning(med)) Color(0xFFB3261E) else Color.Gray,
+                                fontWeight = if (stockWarning(med)) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, now: Long) {
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val week = doseInstances(meds, logs, today.minusDays(6), today, zone)
+    val adh = adherence(week, now)
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+        Text(if (ar) "سجل الالتزام" else "Adherence log", fontSize = 26.sp,
+            fontWeight = FontWeight.Bold, color = Ocean)
+        Text(if (ar) "آخر 7 أيام" else "Last 7 days", color = Color.Gray)
+        Spacer(Modifier.height(14.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = OceanSoft),
+            shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (ar) "نسبة التزامك" else "Your adherence")
+                    Text(if (adh == null) "—" else "${(adh * 100).toInt()}%",
+                        fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ocean)
+                }
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(progress = { (adh ?: 0.0).toFloat() },
+                    modifier = Modifier.fillMaxWidth().height(10.dp), color = Ocean)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        // Last 7 days, oldest first: taken/total per day.
+        for (offset in 6 downTo 0) {
+            val date = today.minusDays(offset.toLong())
+            val dayDoses = doseInstances(meds, logs, date, date, zone)
+            val due = dayDoses.filter { it.effectiveAt <= now }
+            val takenCount = due.count { it.taken }
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(date.format(DateTimeFormatter.ofPattern("EEEE d/M",
+                    if (ar) Locale("ar") else Locale.ENGLISH)))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    due.forEach { d ->
+                        Box(Modifier.size(26.dp).background(
+                            if (d.taken) Ocean else Color(0xFFF3C1C1), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Text(if (d.taken) "✓" else "✕", color = Color.White, fontSize = 14.sp)
+                        }
+                    }
+                    if (due.isEmpty()) Text("—", color = Color.Gray)
+                }
+                Text(if (due.isEmpty()) "" else "$takenCount/${due.size}", color = Color.Gray)
+            }
+        }
+        val warnings = meds.filter { stockWarning(it) }
+        if (warnings.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            warnings.forEach { med ->
+                Card(colors = CardDefaults.cardColors(containerColor = AmberSoft),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text("⚠ " + (if (ar)
+                        "${med.name} هيخلص بعد حوالي ${stockDaysDisplay(med)} يوم، جدد الروشتة"
+                        else "${med.name} runs out in ~${stockDaysDisplay(med)} days"),
+                        Modifier.padding(14.dp), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var form by remember { mutableStateOf(existing?.form ?: DoseForm.TABLET) }
+    var amountText by remember { mutableStateOf(formatAmount(existing?.amount ?: 1.0)) }
+    var scheduleType by remember { mutableStateOf(existing?.scheduleType ?: ScheduleType.TIMES) }
+    var times by remember { mutableStateOf(existing?.timesMinutes ?: listOf(8 * 60)) }
+    var intervalHours by remember { mutableIntStateOf(existing?.intervalHours ?: 8) }
+    var intervalStart by remember { mutableIntStateOf(existing?.intervalStartMinute ?: 6 * 60) }
+    var daysMask by remember { mutableIntStateOf(existing?.daysMask ?: 0) }
+    var food by remember { mutableStateOf(existing?.food ?: FoodRelation.NONE) }
+    var courseText by remember { mutableStateOf(
+        if ((existing?.courseDays ?: 0) > 0) existing!!.courseDays.toString() else "") }
+    var stockText by remember { mutableStateOf(
+        existing?.stockRemaining?.let { formatAmount(it) } ?: "") }
+    var note by remember { mutableStateOf(existing?.note ?: "") }
+    var paused by remember { mutableStateOf(existing?.paused ?: false) }
+    var pickingTimeFor by remember { mutableStateOf<Int?>(null) } // index, -1 = interval start, -2 = add
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    if (pickingTimeFor != null) {
+        val initial = when (pickingTimeFor) {
+            -1 -> intervalStart; -2 -> 12 * 60; else -> times.getOrElse(pickingTimeFor!!) { 8 * 60 }
+        }
+        val state = rememberTimePickerState(initial / 60, initial % 60, is24Hour = false)
+        AlertDialog(onDismissRequest = { pickingTimeFor = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    val minute = state.hour * 60 + state.minute
+                    when (pickingTimeFor) {
+                        -1 -> intervalStart = minute
+                        -2 -> times = (times + minute).distinct().sorted()
+                        else -> times = times.mapIndexed { i, t -> if (i == pickingTimeFor) minute else t }
+                            .distinct().sorted()
+                    }
+                    pickingTimeFor = null
+                }) { Text(if (ar) "تمام" else "OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickingTimeFor = null }) {
+                    Text(if (ar) "إلغاء" else "Cancel") }
+            },
+            text = { TimePicker(state) })
+    }
+    if (confirmDelete && existing != null) {
+        AlertDialog(onDismissRequest = { confirmDelete = false },
+            title = { Text(if (ar) "حذف ${existing.name}؟" else "Delete ${existing.name}?") },
+            text = { Text(if (ar) "هيتمسح الدوا وسجل جرعاته نهائيًا"
+                           else "The medication and its dose history will be deleted") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        val dao = DawayaDb.get(ctx).dao()
+                        dao.deleteLogsOfMed(existing.id); dao.deleteMed(existing.id)
+                        Notify.cancelFor(ctx, existing.id)
+                        Notify.rescheduleAll(ctx)
+                    }
+                    onClose()
+                }) { Text(if (ar) "احذف" else "Delete", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(if (ar) "إلغاء" else "Cancel") }
+            })
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(if (existing == null) (if (ar) "إضافة دوا" else "Add medication")
+                 else (if (ar) "تعديل دوا" else "Edit medication"),
+                fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ocean)
+            TextButton(onClick = onClose) { Text(if (ar) "إلغاء" else "Cancel") }
+        }
+        Text(if (ar) "خطوات بسيطة وخلاص" else "Simple steps, that's it", color = Color.Gray)
+        Spacer(Modifier.height(16.dp))
+
+        Label(if (ar) "اسم الدوا" else "Medication name")
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
+            placeholder = { Text(if (ar) "مثال: دوا الضغط" else "e.g. Blood pressure med") },
+            singleLine = true, shape = RoundedCornerShape(14.dp))
+
+        Label(if (ar) "الجرعة" else "Dose")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DoseForm.entries.forEach { f ->
+                FilterChip(selected = form == f, onClick = { form = f },
+                    label = { Text(formLabel(f, ar)) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (ar) "العدد في الجرعة:" else "Amount per dose:")
+            Spacer(Modifier.width(10.dp))
+            OutlinedTextField(amountText, { amountText = it }, Modifier.width(110.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true, shape = RoundedCornerShape(14.dp))
+        }
+
+        Label(if (ar) "المواعيد" else "Schedule")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = scheduleType == ScheduleType.TIMES,
+                onClick = { scheduleType = ScheduleType.TIMES },
+                label = { Text(if (ar) "مواعيد ثابتة" else "Fixed times") })
+            FilterChip(selected = scheduleType == ScheduleType.INTERVAL,
+                onClick = { scheduleType = ScheduleType.INTERVAL },
+                label = { Text(if (ar) "كل كام ساعة" else "Every N hours") })
+        }
+        if (scheduleType == ScheduleType.TIMES) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 2, 3).forEach { count ->
+                    FilterChip(selected = times.size == count, onClick = {
+                        times = when (count) {
+                            1 -> listOf(8 * 60); 2 -> listOf(8 * 60, 20 * 60)
+                            else -> listOf(8 * 60, 14 * 60, 22 * 60)
+                        }
+                    }, label = { Text(when (count) {
+                        1 -> if (ar) "مرة" else "Once"
+                        2 -> if (ar) "مرتين" else "Twice"
+                        else -> if (ar) "٣ مرات" else "3 times" }) })
+                }
+            }
+            times.forEachIndexed { i, minute ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { pickingTimeFor = i }) {
+                        Text("🕐 ${minuteText(minute, ar)}", fontSize = 17.sp)
+                    }
+                    if (times.size > 1) TextButton(onClick = {
+                        times = times.filterIndexed { j, _ -> j != i }
+                    }) { Text(if (ar) "شيل" else "Remove", color = Color(0xFFB3261E)) }
+                }
+            }
+            TextButton(onClick = { pickingTimeFor = -2 }) {
+                Text(if (ar) "+ ضيف ميعاد" else "+ Add a time")
+            }
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(4, 6, 8, 12).forEach { h ->
+                    FilterChip(selected = intervalHours == h, onClick = { intervalHours = h },
+                        label = { Text(if (ar) "كل $h ساعات" else "Every ${h}h") })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (ar) "أول جرعة:" else "First dose:")
+                Spacer(Modifier.width(10.dp))
+                OutlinedButton(onClick = { pickingTimeFor = -1 }) {
+                    Text("🕐 ${minuteText(intervalStart, ar)}", fontSize = 17.sp)
+                }
+            }
+        }
+
+        Label(if (ar) "أيام الأسبوع" else "Days of week")
+        val dayNames = if (ar) listOf("اتنين", "تلات", "أربع", "خميس", "جمعة", "سبت", "أحد")
+                       else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = daysMask == 0, onClick = { daysMask = 0 },
+                label = { Text(if (ar) "كل يوم" else "Every day") })
+            dayNames.forEachIndexed { i, label ->
+                val bit = 1 shl i
+                FilterChip(selected = daysMask != 0 && daysMask and bit != 0, onClick = {
+                    daysMask = if (daysMask == 0) bit else daysMask xor bit
+                }, label = { Text(label) })
+            }
+        }
+
+        Label(if (ar) "علاقته بالأكل" else "Food relation")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(FoodRelation.BEFORE_FOOD, FoodRelation.AFTER_FOOD,
+                   FoodRelation.BEDTIME, FoodRelation.NONE).forEach { f ->
+                FilterChip(selected = food == f, onClick = { food = f },
+                    label = { Text(if (f == FoodRelation.NONE)
+                        (if (ar) "من غير شرط" else "No condition") else foodLabel(f, ar)) })
+            }
+        }
+
+        Label(if (ar) "مدة العلاج" else "Duration")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = courseText.isEmpty(), onClick = { courseText = "" },
+                label = { Text(if (ar) "مستمر" else "Continuous") })
+            Spacer(Modifier.width(10.dp))
+            OutlinedTextField(courseText, { courseText = it.filter { c -> c.isDigit() } },
+                Modifier.width(110.dp), singleLine = true, shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                placeholder = { Text(if (ar) "أيام" else "days") })
+            Spacer(Modifier.width(8.dp))
+            Text(if (ar) "يوم (كورس)" else "day course", color = Color.Gray)
+        }
+
+        Label(if (ar) "الأقراص اللي عندك (اختياري)" else "Stock on hand (optional)")
+        OutlinedTextField(stockText, { stockText = it }, Modifier.fillMaxWidth(),
+            singleLine = true, shape = RoundedCornerShape(14.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            placeholder = { Text(if (ar) "هننبهك قبل ما تخلص" else "We'll warn you before it runs out") })
+
+        Label(if (ar) "ملحوظة (اختياري)" else "Note (optional)")
+        OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp))
+
+        if (existing != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(if (ar) "إيقاف مؤقت" else "Pause reminders")
+                Switch(checked = paused, onCheckedChange = { paused = it })
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        Button(onClick = {
+            val med = Medication(
+                id = existing?.id ?: 0, name = name.trim(), form = form,
+                amount = amountText.toDoubleOrNull()?.coerceIn(0.25, 100.0) ?: 1.0,
+                scheduleType = scheduleType, timesMinutes = times.ifEmpty { listOf(480) },
+                intervalHours = intervalHours, intervalStartMinute = intervalStart,
+                daysMask = daysMask, food = food,
+                startEpochDay = existing?.startEpochDay ?: LocalDate.now().toEpochDay(),
+                courseDays = courseText.toIntOrNull()?.coerceIn(0, 3650) ?: 0,
+                stockRemaining = stockText.toDoubleOrNull()?.takeIf { it >= 0 },
+                note = note.trim(), paused = paused,
+                createdAt = existing?.createdAt ?: System.currentTimeMillis())
+            scope.launch(Dispatchers.IO) {
+                val dao = DawayaDb.get(ctx).dao()
+                dao.upsertMed(MedicationEntity.of(med))
+                Notify.rescheduleAll(ctx)
+            }
+            onClose()
+        }, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth().height(56.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Ocean),
+            shape = RoundedCornerShape(16.dp)) {
+            Text(if (ar) "حفظ الدوا" else "Save medication", fontSize = 18.sp)
+        }
+        if (existing != null) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = { confirmDelete = true },
+                modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                Text(if (ar) "حذف الدوا" else "Delete medication", color = Color(0xFFB3261E))
+            }
+        }
+        Spacer(Modifier.height(30.dp))
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Spacer(Modifier.height(18.dp))
+    Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ocean)
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
+                           onDark: (Boolean) -> Unit,
+                           meds: List<Medication>, logs: List<DoseLog>) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { Prefs(ctx) }
+    var pre by remember { mutableStateOf(prefs.preReminder) }
+    var repeat by remember { mutableStateOf(prefs.repeatReminder) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<Pair<List<Medication>, List<DoseLog>>?>(null) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                        ?: throw IllegalArgumentException("empty")
+                }
+                pendingImport = backupFromJson(text)
+            } catch (e: Exception) {
+                message = if (ar) "الملف ده مش نسخة احتياطية صالحة من دوايا"
+                          else "That file is not a valid Dawaya backup"
+            }
+        }
+    }
+    if (pendingImport != null) {
+        val (importedMeds, importedLogs) = pendingImport!!
+        AlertDialog(onDismissRequest = { pendingImport = null },
+            title = { Text(if (ar) "استبدال البيانات؟" else "Replace data?") },
+            text = { Text(if (ar)
+                "النسخة فيها ${importedMeds.size} دوا و${importedLogs.size} سجل جرعة. بياناتك الحالية هتتمسح وتتستبدل."
+                else "Backup has ${importedMeds.size} meds and ${importedLogs.size} dose logs. Current data will be replaced.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        DawayaDb.get(ctx).dao().replaceAll(
+                            importedMeds.map { MedicationEntity.of(it) },
+                            importedLogs.map { com.ahmed.dawaya.data.DoseLogEntity.of(it) })
+                        Notify.rescheduleAll(ctx)
+                    }
+                    pendingImport = null
+                    message = if (ar) "تم الاستيراد ✓" else "Imported ✓"
+                }) { Text(if (ar) "استبدل" else "Replace") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) {
+                    Text(if (ar) "إلغاء" else "Cancel") }
+            })
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+        Text(if (ar) "الإعدادات" else "Settings", fontSize = 26.sp,
+            fontWeight = FontWeight.Bold, color = Ocean)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(if (ar) "اللغة" else "Language")
+            Row {
+                FilterChip(selected = ar, onClick = { onLang("ar") }, label = { Text("العربية") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = !ar, onClick = { onLang("en") }, label = { Text("English") })
+            }
+        }
+        SettingSwitch(if (ar) "الوضع الليلي" else "Dark mode", dark) { onDark(it) }
+        SettingSwitch(if (ar) "تنبيه قبل الجرعة بـ5 دقائق" else "Remind 5 min before", pre) {
+            pre = it; prefs.preReminder = it
+            scope.launch(Dispatchers.IO) { Notify.rescheduleAll(ctx) }
+        }
+        SettingSwitch(if (ar) "إعادة التنبيه لو مردتش بعد 30 دقيقة"
+                      else "Repeat if no response after 30 min", repeat) {
+            repeat = it; prefs.repeatReminder = it
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(if (ar) "عشان التنبيهات توصل في ميعادها على موبايلك:"
+             else "So reminders arrive on time:", fontWeight = FontWeight.Bold, color = Ocean)
+        Text(if (ar)
+            "فعّل «التشغيل التلقائي» لدوايا وخلي البطارية «بدون قيود» من إعدادات الموبايل، واسمح بالتنبيهات الدقيقة. من غير كده النظام ممكن يأخر التنبيه أو يوقفه."
+            else "Allow auto-start, set battery to unrestricted, and allow exact alarms, or the system may delay reminders.",
+            color = Color.Gray)
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = {
+            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${ctx.packageName}")))
+        }, Modifier.fillMaxWidth()) {
+            Text(if (ar) "إعدادات التطبيق في النظام" else "App system settings")
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = {
+                runCatching { ctx.startActivity(Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:${ctx.packageName}"))) }
+            }, Modifier.fillMaxWidth()) {
+                Text(if (ar) "السماح بالتنبيهات الدقيقة" else "Allow exact alarms")
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        Text(if (ar) "النسخ الاحتياطي" else "Backup", fontWeight = FontWeight.Bold, color = Ocean)
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = {
+            scope.launch {
+                val file = withContext(Dispatchers.IO) {
+                    val f = File(ctx.cacheDir, "dawaya-backup.json")
+                    f.writeText(backupToJson(meds, logs)); f
+                }
+                val uri = FileProvider.getUriForFile(ctx, "com.ahmed.dawaya.files", file)
+                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, if (ar) "مشاركة النسخة الاحتياطية" else "Share backup"))
+            }
+        }, Modifier.fillMaxWidth()) {
+            Text(if (ar) "تصدير نسخة احتياطية" else "Export backup")
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+            Modifier.fillMaxWidth()) {
+            Text(if (ar) "استيراد نسخة احتياطية" else "Import backup")
+        }
+        message?.let {
+            Spacer(Modifier.height(12.dp))
+            Text(it, color = Ocean, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(26.dp))
+        Text(if (ar)
+            "دوايا متابع ومساعد تذكير بس، مش بديل عن إرشادات الطبيب أو الصيدلي. كل بياناتك على موبايلك، مفيش إنترنت ولا حسابات."
+            else "Dawaya is a reminder tracker only, not a substitute for your doctor or pharmacist. All data stays on your phone — no internet, no accounts.",
+            color = Color.Gray, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
