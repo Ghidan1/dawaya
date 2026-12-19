@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,6 +20,8 @@ import com.ahmed.dawaya.core.doseInstances
 import java.time.LocalDate
 import com.ahmed.dawaya.data.DawayaDb
 import com.ahmed.dawaya.data.Prefs
+import com.ahmed.dawaya.core.DoseInstance
+import com.ahmed.dawaya.notify.DoseActions
 import com.ahmed.dawaya.notify.Notify
 import com.ahmed.dawaya.ui.DawayaApp
 import kotlinx.coroutines.CoroutineScope
@@ -54,26 +57,47 @@ class DawayaWidget : AppWidgetProvider() {
                 val ar = Prefs(context).lang == "ar"
                 val zone = ZoneId.systemDefault()
                 val today = LocalDate.now(zone)
-                val remaining = doseInstances(meds, logs, today, today, zone)
-                    .filter { !it.taken && !it.skipped }
+                val doses = doseInstances(meds, logs, today, today, zone)
+                val remaining = doses.count { !it.taken && !it.skipped }
                 val fmt = DateTimeFormatter.ofPattern("h:mm a", if (ar) Locale("ar") else Locale.ENGLISH)
+                val title = if (ar) "دوايا 💊  جرعات النهاردة" else "Dawaya 💊  Today's doses"
                 val body = when {
                     meds.isEmpty() -> if (ar) "ضيف أول دوا من التطبيق" else "Add your first medication"
-                    remaining.isEmpty() -> if (ar) "خلصت جرعات النهاردة كلها ✓" else "All today's doses done ✓"
-                    else -> remaining.take(6).joinToString("\n") { dose ->
-                        val time = Instant.ofEpochMilli(dose.effectiveAt).atZone(zone).format(fmt)
-                        "• ${dose.med.name} — $time"
-                    } + if (remaining.size > 6)
-                        "\n" + (if (ar) "و${remaining.size - 6} جرعات كمان…" else "and ${remaining.size - 6} more…")
-                    else ""
+                    doses.isEmpty() -> if (ar) "مفيش جرعات النهاردة" else "No doses today"
+                    remaining == 0 -> if (ar) "خلصت جرعات النهاردة كلها ✓" else "All today's doses done ✓"
+                    doses.size > 6 -> if (ar) "و${doses.size - 6} جرعات كمان في التطبيق…"
+                                       else "and ${doses.size - 6} more in the app…"
+                    else -> ""
                 }
                 ids.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_layout)
+                    views.setTextViewText(R.id.widget_title, title)
                     views.setTextViewText(R.id.widget_body, body)
+                    views.removeAllViews(R.id.widget_rows)
+                    doses.take(6).forEach { dose ->
+                        val row = RemoteViews(context.packageName, R.layout.widget_row)
+                        row.setTextViewText(R.id.widget_check, if (dose.taken) "✓" else "")
+                        row.setInt(R.id.widget_check, "setBackgroundResource",
+                            if (dose.taken) R.drawable.widget_check_on else R.drawable.widget_check_off)
+                        row.setTextViewText(R.id.widget_med_name, dose.med.name)
+                        row.setTextColor(R.id.widget_med_name,
+                            if (dose.taken) 0x99FFFFFF.toInt() else 0xFFFFFFFF.toInt())
+                        val time = Instant.ofEpochMilli(dose.effectiveAt).atZone(zone).format(fmt)
+                        row.setTextViewText(R.id.widget_med_time, time)
+                        val toggle = Intent(context, WidgetToggleReceiver::class.java)
+                            .setAction(WidgetToggleReceiver.ACTION_TOGGLE)
+                            .putExtra(WidgetToggleReceiver.EXTRA_MED, dose.med.id)
+                            .putExtra(WidgetToggleReceiver.EXTRA_AT, dose.scheduledAt)
+                        val code = (dose.med.id * 100000 + dose.scheduledAt / 60000 % 90000).toInt()
+                        val pi = PendingIntent.getBroadcast(context, code, toggle,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                        row.setOnClickPendingIntent(R.id.widget_row_root, pi)
+                        views.addView(R.id.widget_rows, row)
+                    }
                     val open = PendingIntent.getActivity(
                         context, id, Intent(context, MainActivity::class.java),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                    views.setOnClickPendingIntent(R.id.widget_root, open)
+                    views.setOnClickPendingIntent(R.id.widget_title, open)
                     manager.updateAppWidget(id, views)
                 }
             } finally { pending.finish() }
@@ -88,5 +112,32 @@ class DawayaWidget : AppWidgetProvider() {
                 Intent(ctx, DawayaWidget::class.java).setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
         }
+    }
+}
+
+/** Tapping a dose row in the widget toggles taken/undo, synced with the app. */
+class WidgetToggleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_TOGGLE) return
+        val medId = intent.getLongExtra(EXTRA_MED, -1)
+        val at = intent.getLongExtra(EXTRA_AT, 0)
+        if (medId < 0) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val dao = DawayaDb.get(context).dao()
+                val med = dao.med(medId)?.toItem() ?: return@launch
+                val log = dao.logFor(medId, at)?.toItem()
+                val dose = DoseInstance(med, at, log)
+                if (dose.taken) DoseActions.undoTaken(context, dose)
+                else DoseActions.markTaken(context, dose)
+                DawayaWidget.refresh(context)
+            } finally { pending.finish() }
+        }
+    }
+    companion object {
+        const val ACTION_TOGGLE = "com.ahmed.dawaya.WIDGET_TOGGLE"
+        const val EXTRA_MED = "med_id"
+        const val EXTRA_AT = "scheduled_at"
     }
 }
