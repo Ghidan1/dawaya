@@ -470,7 +470,7 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         Label(if (ar) "الجرعة" else "Dose")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DoseForm.entries.forEach { f ->
-                FilterChip(selected = form == f, onClick = { form = f },
+                FilterChip(selected = form == f, onClick = { form = f }, colors = chipColors(),
                     label = { Text(formLabel(f, ar)) })
             }
         }
@@ -485,10 +485,10 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         Label(if (ar) "المواعيد" else "Schedule")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = scheduleType == ScheduleType.TIMES,
-                onClick = { scheduleType = ScheduleType.TIMES },
+                onClick = { scheduleType = ScheduleType.TIMES }, colors = chipColors(),
                 label = { Text(if (ar) "مواعيد ثابتة" else "Fixed times") })
             FilterChip(selected = scheduleType == ScheduleType.INTERVAL,
-                onClick = { scheduleType = ScheduleType.INTERVAL },
+                onClick = { scheduleType = ScheduleType.INTERVAL }, colors = chipColors(),
                 label = { Text(if (ar) "كل كام ساعة" else "Every N hours") })
         }
         if (scheduleType == ScheduleType.TIMES) {
@@ -500,7 +500,7 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
                             1 -> listOf(8 * 60); 2 -> listOf(8 * 60, 20 * 60)
                             else -> listOf(8 * 60, 14 * 60, 22 * 60)
                         }
-                    }, label = { Text(when (count) {
+                    }, colors = chipColors(), label = { Text(when (count) {
                         1 -> if (ar) "مرة" else "Once"
                         2 -> if (ar) "مرتين" else "Twice"
                         else -> if (ar) "٣ مرات" else "3 times" }) })
@@ -523,8 +523,8 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
             }
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(4, 6, 8, 12).forEach { h ->
-                    FilterChip(selected = intervalHours == h, onClick = { intervalHours = h },
+                listOf(4, 6, 8, 12, 24).forEach { h ->
+                    FilterChip(selected = intervalHours == h, onClick = { intervalHours = h }, colors = chipColors(),
                         label = { Text(if (ar) "كل $h ساعات" else "Every ${h}h") })
                 }
             }
@@ -541,13 +541,13 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         val dayNames = if (ar) listOf("اتنين", "تلات", "أربع", "خميس", "جمعة", "سبت", "أحد")
                        else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = daysMask == 0, onClick = { daysMask = 0 },
+            FilterChip(selected = daysMask == 0, onClick = { daysMask = 0 }, colors = chipColors(),
                 label = { Text(if (ar) "كل يوم" else "Every day") })
             dayNames.forEachIndexed { i, label ->
                 val bit = 1 shl i
                 FilterChip(selected = daysMask != 0 && daysMask and bit != 0, onClick = {
                     daysMask = if (daysMask == 0) bit else daysMask xor bit
-                }, label = { Text(label) })
+                }, colors = chipColors(), label = { Text(label) })
             }
         }
 
@@ -555,7 +555,7 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(FoodRelation.BEFORE_FOOD, FoodRelation.AFTER_FOOD,
                    FoodRelation.BEDTIME, FoodRelation.NONE).forEach { f ->
-                FilterChip(selected = food == f, onClick = { food = f },
+                FilterChip(selected = food == f, onClick = { food = f }, colors = chipColors(),
                     label = { Text(if (f == FoodRelation.NONE)
                         (if (ar) "من غير شرط" else "No condition") else foodLabel(f, ar)) })
             }
@@ -563,7 +563,7 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
 
         Label(if (ar) "مدة العلاج" else "Duration")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = courseText.isEmpty(), onClick = { courseText = "" },
+            FilterChip(selected = courseText.isEmpty(), onClick = { courseText = "" }, colors = chipColors(),
                 label = { Text(if (ar) "مستمر" else "Continuous") })
             Spacer(Modifier.width(10.dp))
             OutlinedTextField(courseText, { courseText = it.filter { c -> c.isDigit() } },
@@ -626,6 +626,11 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         Spacer(Modifier.height(30.dp))
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun chipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = OceanSoft, selectedLabelColor = Ocean)
 
 @Composable
 private fun Label(text: String) {
@@ -695,9 +700,9 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             verticalAlignment = Alignment.CenterVertically) {
             Text(if (ar) "اللغة" else "Language")
             Row {
-                FilterChip(selected = ar, onClick = { onLang("ar") }, label = { Text("العربية") })
+                FilterChip(selected = ar, onClick = { onLang("ar") }, colors = chipColors(), label = { Text("العربية") })
                 Spacer(Modifier.width(8.dp))
-                FilterChip(selected = !ar, onClick = { onLang("en") }, label = { Text("English") })
+                FilterChip(selected = !ar, onClick = { onLang("en") }, colors = chipColors(), label = { Text("English") })
             }
         }
         SettingSwitch(if (ar) "الوضع الليلي" else "Dark mode", dark) { onDark(it) }
