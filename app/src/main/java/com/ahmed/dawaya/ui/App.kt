@@ -215,7 +215,7 @@ private fun TodayScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>
             if (ar) Locale("ar") else Locale.ENGLISH)), color = Color.Gray)
         if (adh != null) {
             Spacer(Modifier.height(10.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.primarySoft),
+            Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
                 shape = RoundedCornerShape(16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween) {
@@ -364,7 +364,7 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
             fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
         Text(if (ar) "آخر 7 أيام" else "Last 7 days", color = Color.Gray)
         Spacer(Modifier.height(14.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.primarySoft),
+        Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
             shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -872,12 +872,12 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         }
         message?.let {
             Spacer(Modifier.height(12.dp))
-            Text(it, color = Ocean, fontWeight = FontWeight.Bold)
+            Text(it, color = LocalTheme.current.primary, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(26.dp))
         Text(if (ar)
-            "دوايا متابع ومساعد تذكير بس، مش بديل عن إرشادات الطبيب أو الصيدلي. كل بياناتك على موبايلك، مفيش إنترنت ولا حسابات."
-            else "Dawaya is a reminder tracker only, not a substitute for your doctor or pharmacist. All data stays on your phone — no internet, no accounts.",
+            "دوايا متابع ومساعد تذكير بس، مش بديل عن إرشادات الطبيب أو الصيدلي. كل بياناتك على موبايلك، والإنترنت للتحقق من التحديثات بس."
+            else "Dawaya is a reminder tracker only, not a substitute for your doctor or pharmacist. All data stays on your phone; internet is only for update checks.",
             color = Color.Gray, fontSize = 14.sp)
     }
 }
