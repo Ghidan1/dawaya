@@ -57,16 +57,23 @@ class DawayaWidget : AppWidgetProvider() {
                 val ar = Prefs(context).lang == "ar"
                 val zone = ZoneId.systemDefault()
                 val today = LocalDate.now(zone)
-                val doses = doseInstances(meds, logs, today, today, zone)
-                val remaining = doses.count { !it.taken && !it.skipped }
+                val allDoses = doseInstances(meds, logs, today, today, zone)
+                val nowMs = System.currentTimeMillis()
+                // Compact: remaining doses + ones taken within the last hour
+                // (so undo is still possible), then taken doses disappear.
+                val doses = allDoses.filter { dose ->
+                    !dose.skipped && (!dose.taken ||
+                        (dose.log?.takenAt ?: dose.scheduledAt) > nowMs - 3600_000L)
+                }
+                val remaining = doses.count { !it.taken }
                 val fmt = DateTimeFormatter.ofPattern("h:mm a", if (ar) Locale("ar") else Locale.ENGLISH)
                 val title = if (ar) "دوايا 💊  جرعات النهاردة" else "Dawaya 💊  Today's doses"
                 val body = when {
                     meds.isEmpty() -> if (ar) "ضيف أول دوا من التطبيق" else "Add your first medication"
-                    doses.isEmpty() -> if (ar) "مفيش جرعات النهاردة" else "No doses today"
+                    allDoses.isEmpty() -> if (ar) "مفيش جرعات النهاردة" else "No doses today"
                     remaining == 0 -> if (ar) "خلصت جرعات النهاردة كلها ✓" else "All today's doses done ✓"
-                    doses.size > 6 -> if (ar) "و${doses.size - 6} جرعات كمان في التطبيق…"
-                                       else "and ${doses.size - 6} more in the app…"
+                    doses.size > 4 -> if (ar) "و${doses.size - 4} جرعات كمان في التطبيق…"
+                                       else "and ${doses.size - 4} more in the app…"
                     else -> ""
                 }
                 ids.forEach { id ->
@@ -74,7 +81,7 @@ class DawayaWidget : AppWidgetProvider() {
                     views.setTextViewText(R.id.widget_title, title)
                     views.setTextViewText(R.id.widget_body, body)
                     views.removeAllViews(R.id.widget_rows)
-                    doses.take(6).forEach { dose ->
+                    doses.take(4).forEach { dose ->
                         val row = RemoteViews(context.packageName, R.layout.widget_row)
                         row.setTextViewText(R.id.widget_check, if (dose.taken) "✓" else "")
                         row.setInt(R.id.widget_check, "setBackgroundResource",

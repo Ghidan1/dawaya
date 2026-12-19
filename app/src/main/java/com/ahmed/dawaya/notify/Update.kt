@@ -19,9 +19,9 @@ import java.net.URL
 
 /** Auto-update: checks GitHub releases only. No personal or medical data is sent. */
 object Update {
-    const val CURRENT_VERSION = "1.1.0"
+    const val CURRENT_VERSION = "1.1.1"
     private const val API = "https://api.github.com/repos/Ghidan1/dawaya/releases/latest"
-    const val DOWNLOAD_URL = "https://github.com/Ghidan1/dawaya/releases/latest/download/app-debug.apk"
+    const val DOWNLOAD_URL = "https://github.com/Ghidan1/dawaya/releases/latest/download/Dawaya.apk"
     private const val CHANNEL = "dawaya_updates"
 
     data class Release(val version: String, val notes: String)

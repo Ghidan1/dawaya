@@ -4,24 +4,51 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>دوايا — متابع أدوية بسيط وخفيف</title>
-<meta name="description" content="دوايا: متابع أدوية بسيط وخفيف، تنبيهات جرعات وسجل التزام وودجت تفاعلية، بياناتك على موبايلك.">
+<meta name="description" content="دوايا: متابع أدوية بسيط وخفيف، تنبيهات جرعات وسجل التزام وودجت تفاعلية وثيمات، بياناتك على موبايلك.">
 <style>
   :root{--ocean:#0A4D7A;--bright:#1283C4;--soft:#E1F0F8;--amber:#F0A63C;--ink:#1A2B36}
-  *{box-sizing:border-box} body{margin:0;font-family:system-ui,'Segoe UI',Tahoma,sans-serif;color:var(--ink);background:#F7FAFC;line-height:1.8}
-  header{background:linear-gradient(160deg,var(--ocean),var(--bright));color:#fff;text-align:center;padding:56px 20px 44px}
-  header .icon{font-size:64px} header h1{margin:8px 0 4px;font-size:44px}
-  header p{margin:0 auto;max-width:560px;opacity:.92;font-size:18px}
-  .download{display:inline-block;margin-top:26px;background:#fff;color:var(--ocean);font-weight:700;font-size:19px;
-    padding:14px 36px;border-radius:999px;text-decoration:none;box-shadow:0 6px 20px rgba(0,0,0,.18)}
-  .meta{margin-top:12px;font-size:14px;opacity:.85}
-  main{max-width:860px;margin:0 auto;padding:28px 20px 10px}
-  h2{color:var(--ocean);margin:34px 0 10px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
-  .card{background:#fff;border:1px solid #DCE9F2;border-radius:18px;padding:18px}
-  .card h3{margin:0 0 6px;color:var(--ocean)} .card p{margin:0;color:#44555F}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,'Segoe UI',Tahoma,sans-serif;color:var(--ink);
+       background:linear-gradient(180deg,#F7FAFC,#EDF5FA);line-height:1.8;overflow-x:hidden}
+  header{position:relative;background:linear-gradient(160deg,var(--ocean),var(--bright) 70%,#3AA7DE);
+         color:#fff;text-align:center;padding:64px 20px 54px;overflow:hidden}
+  header::before,header::after{content:"💊";position:absolute;font-size:90px;opacity:.14;animation:float 7s ease-in-out infinite}
+  header::before{top:16px;inset-inline-start:6%}
+  header::after{bottom:6px;inset-inline-end:7%;animation-delay:-3s}
+  @keyframes float{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-18px) rotate(8deg)}}
+  header .icon{font-size:72px;display:inline-block;animation:float 5s ease-in-out infinite}
+  header h1{margin:6px 0 4px;font-size:52px;letter-spacing:.5px}
+  header p{margin:0 auto;max-width:580px;opacity:.94;font-size:19px}
+  .download{display:inline-block;margin-top:28px;background:#fff;color:var(--ocean);font-weight:800;font-size:20px;
+    padding:15px 40px;border-radius:999px;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.2);
+    transition:transform .25s,box-shadow .25s}
+  .download:hover{transform:translateY(-3px) scale(1.03);box-shadow:0 14px 30px rgba(0,0,0,.25)}
+  .meta{margin-top:14px;font-size:14px;opacity:.88}
+  main{max-width:920px;margin:0 auto;padding:10px 20px}
+  h2{color:var(--ocean);margin:44px 0 14px;font-size:30px}
+  /* Flash cards */
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;perspective:900px}
+  .card{background:#fff;border:1px solid #DCE9F2;border-radius:22px;padding:22px;
+        box-shadow:0 4px 14px rgba(10,77,122,.06);
+        opacity:0;transform:translateY(34px) rotateX(10deg);
+        transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.25,1),box-shadow .3s}
+  .card.show{opacity:1;transform:none}
+  .card:hover{transform:translateY(-6px) rotate(-.6deg);box-shadow:0 16px 32px rgba(10,77,122,.16)}
+  .card .emoji{font-size:36px;display:block;margin-bottom:8px}
+  .card h3{margin:0 0 6px;color:var(--ocean);font-size:20px}
+  .card p{margin:0;color:#44555F}
+  .themes{display:flex;gap:12px;flex-wrap:wrap}
+  .theme{width:74px;text-align:center;font-size:13px;color:#44555F}
+  .theme .dot{width:54px;height:54px;border-radius:18px;margin:0 auto 6px;box-shadow:inset 0 -10px 18px rgba(0,0,0,.12);
+              transition:transform .3s}
+  .theme:hover .dot{transform:scale(1.12) rotate(-4deg)}
+  .panel{background:#fff;border:1px solid #DCE9F2;border-radius:22px;padding:8px 26px 20px;
+         opacity:0;transform:translateY(34px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.25,1)}
+  .panel.show{opacity:1;transform:none}
   .note{background:#FFF3DF;border:1px solid var(--amber);border-radius:16px;padding:14px 18px}
-  footer{text-align:center;color:#6B7B85;padding:30px 20px 44px;font-size:14px}
+  footer{text-align:center;color:#6B7B85;padding:36px 20px 48px;font-size:14px}
   a{color:var(--bright)}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.card,.panel{opacity:1;transform:none}}
 </style>
 </head>
 <body>
@@ -29,33 +56,64 @@
   <div class="icon">💊</div>
   <h1>دوايا</h1>
   <p>متابع أدوية بسيط وخفيف: جرعاتك مرتبة بالساعة، تنبيه في ميعاد كل جرعة، وسجل التزام أسبوعي — من غير زحمة ومن غير حسابات.</p>
-  <a class="download" href="https://github.com/Ghidan1/dawaya/releases/latest/download/app-debug.apk">⬇ تحميل التطبيق (APK)</a>
-  <div class="meta">أندرويد · حوالي 7 ميجا · عربي وإنجليزي · مجاني</div>
+  <a class="download" href="https://github.com/Ghidan1/dawaya/releases/latest/download/Dawaya.apk">⬇ تحميل Dawaya.apk</a>
+  <div class="meta">أندرويد · حوالي 7 ميجا · عربي وإنجليزي · مجاني · تحديث تلقائي</div>
 </header>
 <main>
-  <h2>بيعمل إيه؟</h2>
+  <h2>بيعمل إيه؟ ✨</h2>
   <div class="grid">
-    <div class="card"><h3>جرعات النهاردة</h3><p>جرعات اليوم مرتبة بالساعة، الجرعة الجاية مميزة، وزرين كبار: «أخدتها» و«أجلها»، وتراجع أحمر واضح لو غلطت.</p></div>
-    <div class="card"><h3>تنبيهات في الميعاد</h3><p>إشعار عند كل جرعة بأزرار من الإشعار نفسه، تنبيه قبلها بـ5 دقائق، وإعادة لو مردتش.</p></div>
-    <div class="card"><h3>مواعيد مرنة</h3><p>مرة أو مرتين أو 3 مرات، أو كل 4/6/8/12/24 ساعة، أيام أسبوع محددة، قبل أو بعد الأكل، كورس أو مستمر.</p></div>
-    <div class="card"><h3>تنبيه قبل النفاد</h3><p>سجّل الأقراص اللي عندك ودوايا ينبهك قبل ما الدوا يخلص بيومين.</p></div>
-    <div class="card"><h3>ودجت تفاعلية</h3><p>ودجت جلاسية على الشاشة الرئيسية فيها جرعات اليوم، دوس على الجرعة تتسجل، ودوس تاني تتراجع.</p></div>
-    <div class="card"><h3>ثيمات وسجل التزام</h3><p>ثيمات ملونة تختار منها، نسبة التزام أسبوعية، ونسخ احتياطي JSON لبياناتك.</p></div>
+    <div class="card"><span class="emoji">🗓️</span><h3>جرعات النهاردة</h3><p>جرعات اليوم مرتبة بالساعة، الجرعة الجاية مميزة، وزرين كبار: «أخدتها» و«أجلها»، وتراجع أحمر واضح لو غلطت.</p></div>
+    <div class="card"><span class="emoji">🔔</span><h3>تنبيهات في الميعاد</h3><p>إشعار عند كل جرعة بأزرار من الإشعار نفسه، تنبيه قبلها بـ5 دقائق، وإعادة لو مردتش.</p></div>
+    <div class="card"><span class="emoji">⏰</span><h3>مواعيد مرنة</h3><p>مرة أو مرتين أو 3 مرات، أو كل 4/6/8/12/24 ساعة، أيام أسبوع محددة، قبل أو بعد الأكل، كورس أو مستمر.</p></div>
+    <div class="card"><span class="emoji">📦</span><h3>تنبيه قبل النفاد</h3><p>سجّل الأقراص اللي عندك ودوايا ينبهك قبل ما الدوا يخلص بيومين.</p></div>
+    <div class="card"><span class="emoji">🪟</span><h3>ودجت جلاسية تفاعلية</h3><p>ودجت شفافة على الشاشة الرئيسية فيها جرعات اليوم، دوس على الجرعة تتسجل، ودوس تاني تتراجع.</p></div>
+    <div class="card"><span class="emoji">🎨</span><h3>ثيمات وسجل التزام</h3><p>ثيمات ملونة تختار منها، نسبة التزام أسبوعية، تحديث تلقائي، ونسخ احتياطي JSON لبياناتك.</p></div>
   </div>
 
-  <h2>التثبيت</h2>
-  <p>نزّل ملف APK من الزر اللي فوق وثبّته. أندرويد ممكن يطلب السماح بالتثبيت من المتصفح أول مرة، دي خطوة عادية للتطبيقات خارج متجر Play. بعد التثبيت فعّل «التشغيل التلقائي» وخلي البطارية «بدون قيود» لدوايا من إعدادات الموبايل عشان التنبيهات توصل في ميعادها، خصوصًا على موبايلات OPPO وXiaomi.</p>
-  <p class="note">⚠ دوايا متابع ومساعد تذكير فقط، وليس بديلًا عن إرشادات الطبيب أو الصيدلي. لا يقدّم أي نصائح طبية أو جرعات مقترحة.</p>
+  <h2>الثيمات 🎨</h2>
+  <div class="themes">
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#1283C4,#0A4D7A)"></div>المحيطي</div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#2E8B6E,#1E5B4A)"></div>سكينة</div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#D45D7E,#B23A5B)"></div>الورد والصنوبر</div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#6C5CE7,#4B3F9E)"></div>صباح بنفسجي</div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#F0A63C,#9A6200)"></div>رفيق</div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#3D4099,#23255E)"></div>ليل فلكي</div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#9B7BFF,#6A4AE0)"></div>حلوى</div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#F07818,#C75B12)"></div>تنفّس</div>
+  </div>
 
-  <h2>سياسة الخصوصية</h2>
-  <p>بيانات أدويتك وجرعاتك محفوظة على موبايلك فقط، ولا تُرسل لأي خادم. التطبيق لا يحتوي إعلانات ولا أدوات تتبع ولا حسابات مستخدمين. الاتصال الوحيد بالإنترنت هو التحقق الاختياري من وجود تحديث جديد على GitHub، ولا يتضمن أي بيانات شخصية أو طبية. النسخ الاحتياطي ملف JSON تصدّره وتشاركه بنفسك متى شئت.</p>
+  <section class="panel">
+    <h2>التثبيت 📲</h2>
+    <p>نزّل ملف <b>Dawaya.apk</b> من الزر اللي فوق وثبّته. أندرويد ممكن يطلب السماح بالتثبيت من المتصفح أول مرة، دي خطوة عادية للتطبيقات خارج متجر Play. بعد التثبيت فعّل «التشغيل التلقائي» وخلي البطارية «بدون قيود» لدوايا من إعدادات الموبايل عشان التنبيهات توصل في ميعادها، خصوصًا على موبايلات OPPO وXiaomi. التطبيق بيشيك على التحديثات تلقائيًا وينبهك بأي نسخة جديدة.</p>
+    <p class="note">⚠ دوايا متابع ومساعد تذكير فقط، وليس بديلًا عن إرشادات الطبيب أو الصيدلي. لا يقدّم أي نصائح طبية أو جرعات مقترحة.</p>
+  </section>
 
-  <h2>شروط الاستخدام</h2>
-  <p>باستخدامك دوايا أنت توافق على أن التطبيق أداة تذكير وتنظيم فقط، وأن مسؤولية الالتزام بتعليمات الطبيب والصيدلي تقع عليك. التنبيهات قد تتأخر أو لا تصل بسبب إعدادات البطارية أو نظام التشغيل، فلا تعتمد على التطبيق وحده في الأدوية الحرجة. يُقدَّم التطبيق «كما هو» دون أي ضمانات، ولا يتحمل المطوّر مسؤولية أي ضرر ناتج عن جرعة فائتة أو معلومة مُدخلة بشكل خاطئ.</p>
+  <section class="panel">
+    <h2>سياسة الخصوصية 🔒</h2>
+    <p>بيانات أدويتك وجرعاتك محفوظة على موبايلك فقط، ولا تُرسل لأي خادم. التطبيق لا يحتوي إعلانات ولا أدوات تتبع ولا حسابات مستخدمين. الاتصال الوحيد بالإنترنت هو التحقق الاختياري من وجود تحديث جديد على GitHub، ولا يتضمن أي بيانات شخصية أو طبية. النسخ الاحتياطي ملف JSON تصدّره وتشاركه بنفسك متى شئت.</p>
+  </section>
 
-  <h2>حقوق الملكية</h2>
-  <p>© 2026 أحمد غيدان. جميع الحقوق محفوظة. اسم «دوايا» وشعاره وتصميم التطبيق ملك لصاحبه، ولا يجوز إعادة نشر التطبيق أو بيعه أو تعديله وتوزيعه دون إذن كتابي. الكود المصدري متاح على <a href="https://github.com/Ghidan1/dawaya">GitHub</a> للاطلاع.</p>
+  <section class="panel">
+    <h2>شروط الاستخدام 📜</h2>
+    <p>باستخدامك دوايا أنت توافق على أن التطبيق أداة تذكير وتنظيم فقط، وأن مسؤولية الالتزام بتعليمات الطبيب والصيدلي تقع عليك. التنبيهات قد تتأخر أو لا تصل بسبب إعدادات البطارية أو نظام التشغيل، فلا تعتمد على التطبيق وحده في الأدوية الحرجة. يُقدَّم التطبيق «كما هو» دون أي ضمانات، ولا يتحمل المطوّر مسؤولية أي ضرر ناتج عن جرعة فائتة أو معلومة مُدخلة بشكل خاطئ.</p>
+  </section>
+
+  <section class="panel">
+    <h2>حقوق الملكية ©</h2>
+    <p>© 2026 أحمد غيضان. جميع الحقوق محفوظة. اسم «دوايا» وشعاره وتصميم التطبيق ملك لصاحبه، ولا يجوز إعادة نشر التطبيق أو بيعه أو تعديله وتوزيعه دون إذن كتابي. الكود المصدري متاح على <a href="https://github.com/Ghidan1/dawaya">GitHub</a> للاطلاع.</p>
+  </section>
 </main>
 <footer>دوايا — صُنع بحب في مصر 🇪🇬 · <a href="https://github.com/Ghidan1/dawaya/releases">كل الإصدارات</a></footer>
+<script>
+  const io = new IntersectionObserver(entries => {
+    entries.forEach((e, i) => {
+      if (e.isIntersecting) {
+        setTimeout(() => e.target.classList.add('show'), (i % 3) * 120);
+        io.unobserve(e.target);
+      }
+    });
+  }, {threshold: .15});
+  document.querySelectorAll('.card,.panel').forEach(el => io.observe(el));
+</script>
 </body>
 </html>

@@ -833,6 +833,13 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             color = Color.Gray, fontSize = 14.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://ghidan1.github.io/dawaya/")))
+        }, Modifier.fillMaxWidth()) {
+            Text(if (ar) "🌐 صفحة التطبيق على الويب" else "🌐 App webpage")
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = {
             scope.launch {
                 val rel = Update.check(ctx, force = true)
                 message = when {
