@@ -146,7 +146,7 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
     var updateRelease by remember { mutableStateOf<Update.Release?>(null) }
     LaunchedEffect(Unit) {
         scheduleDailyUpdateCheck(ctx)
-        if (Prefs(ctx).autoUpdate) updateRelease = Update.check(ctx)
+        if (Prefs(ctx).autoUpdate) updateRelease = Update.check(ctx, force = true)
     }
     updateRelease?.let { rel ->
         AlertDialog(onDismissRequest = { updateRelease = null },
@@ -747,49 +747,73 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         }
         SettingSwitch(if (ar) "الوضع الليلي" else "Dark mode", dark) { onDark(it) }
         Spacer(Modifier.height(14.dp))
-        Text(if (ar) "السمة" else "Theme", fontWeight = FontWeight.Bold,
-            color = LocalTheme.current.primary, fontSize = 18.sp)
-        Text(if (ar) "دوس على أي سمة تتطبق على التطبيق كله على طول"
-             else "Tap a theme to apply it everywhere", color = Color.Gray, fontSize = 14.sp)
-        Spacer(Modifier.height(10.dp))
-        DawayaThemes.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(bottom = 12.dp)) {
-                pair.forEach { t ->
-                    val selected = t.id == themeId
-                    Card(shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = t.soft),
-                        modifier = Modifier.weight(1f)
-                            .then(if (selected) Modifier.border(2.5.dp, t.primary, RoundedCornerShape(20.dp)) else Modifier)
-                            .clickable { onTheme(t.id) }) {
-                        Column(Modifier.padding(14.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        // Compact theme row (like the reference): icon, name, color dots, chevron.
+        var showThemes by remember { mutableStateOf(false) }
+        val currentTheme = DawayaThemes.firstOrNull { it.id == themeId } ?: DawayaThemes[0]
+        Card(shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth().clickable { showThemes = true }) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).background(currentTheme.soft, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center) { Text("🎨", fontSize = 20.sp) }
+                Spacer(Modifier.width(12.dp))
+                Text(if (ar) "السمة" else "Theme", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Spacer(Modifier.weight(1f))
+                // three overlapping color dots of the current theme
+                Box {
+                    Box(Modifier.size(20.dp).offset(x = 28.dp)
+                        .background(currentTheme.soft, CircleShape)
+                        .border(1.5.dp, Color.White, CircleShape))
+                    Box(Modifier.size(20.dp).offset(x = 14.dp)
+                        .background(currentTheme.bright, CircleShape)
+                        .border(1.5.dp, Color.White, CircleShape))
+                    Box(Modifier.size(20.dp)
+                        .background(currentTheme.primary, CircleShape)
+                        .border(1.5.dp, Color.White, CircleShape))
+                }
+                Spacer(Modifier.width(56.dp))
+                Text(if (ar) currentTheme.arName else currentTheme.enName, color = Color.Gray)
+                Spacer(Modifier.width(6.dp))
+                Text(if (ar) "‹" else "›", color = Color.Gray, fontSize = 20.sp)
+            }
+        }
+        if (showThemes) {
+            AlertDialog(onDismissRequest = { showThemes = false },
+                title = { Text(if (ar) "اختر السمة" else "Choose theme") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        DawayaThemes.forEach { t ->
+                            Row(Modifier.fillMaxWidth()
+                                    .clickable { onTheme(t.id); showThemes = false }
+                                    .padding(vertical = 12.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (ar) "اليوم" else "Today", fontWeight = FontWeight.Bold, color = Ink)
-                                Box(Modifier.size(26.dp).background(t.primary, CircleShape))
+                                Box {
+                                    Box(Modifier.size(22.dp).offset(x = 30.dp)
+                                        .background(t.soft, CircleShape)
+                                        .border(1.5.dp, Color.White, CircleShape))
+                                    Box(Modifier.size(22.dp).offset(x = 15.dp)
+                                        .background(t.bright, CircleShape)
+                                        .border(1.5.dp, Color.White, CircleShape))
+                                    Box(Modifier.size(22.dp)
+                                        .background(t.primary, CircleShape)
+                                        .border(1.5.dp, Color.White, CircleShape))
+                                }
+                                Spacer(Modifier.width(60.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (ar) t.arName else t.enName, fontWeight = FontWeight.Bold)
+                                    Text(t.enName, color = Color.Gray, fontSize = 13.sp)
+                                }
+                                if (t.id == themeId)
+                                    Text("✓", color = t.primary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                             }
-                            Spacer(Modifier.height(10.dp))
-                            Box(Modifier.fillMaxWidth().height(12.dp)
-                                .background(Color.White.copy(alpha = 0.75f), RoundedCornerShape(999.dp))) {
-                                Box(Modifier.fillMaxWidth(0.6f).height(12.dp)
-                                    .background(t.primary, RoundedCornerShape(999.dp)))
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Box(Modifier.fillMaxWidth().height(12.dp)
-                                .background(Color.White.copy(alpha = 0.75f), RoundedCornerShape(999.dp))) {
-                                Box(Modifier.fillMaxWidth(0.35f).height(12.dp)
-                                    .background(t.bright, RoundedCornerShape(999.dp)))
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Text(if (ar) t.arName else t.enName, fontWeight = FontWeight.Bold, color = Ink)
-                            Text(t.enName, color = Color.Gray, fontSize = 13.sp)
-                            if (selected) Text(if (ar) "✓ الحالية" else "✓ Current",
-                                color = t.primary, fontWeight = FontWeight.Bold)
                         }
                     }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showThemes = false }) {
+                        Text(if (ar) "إغلاق" else "Close") }
+                })
         }
         SettingSwitch(if (ar) "تنبيه قبل الجرعة بـ5 دقائق" else "Remind 5 min before", pre) {
             pre = it; prefs.preReminder = it
