@@ -344,6 +344,32 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
 
 @Composable
 private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication) -> Unit, onAdd: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var toDelete by remember { mutableStateOf<Medication?>(null) }
+    toDelete?.let { med ->
+        AlertDialog(onDismissRequest = { toDelete = null },
+            title = { Text(if (ar) "تمسح «${med.name}» نهائيًا؟" else "Delete ${med.name}?") },
+            text = { Text(if (ar) "هيتمسح الدوا وسجل جرعاته وتنبيهاته، ومفيش تراجع"
+                           else "The medication, its history and reminders will be deleted") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        val dao = DawayaDb.get(ctx).dao()
+                        dao.deleteLogsOfMed(med.id); dao.deleteMed(med.id)
+                        Notify.cancelFor(ctx, med.id)
+                        Notify.rescheduleAll(ctx)
+                        DawayaWidget.refresh(ctx)
+                    }
+                    toDelete = null
+                }) { Text(if (ar) "حذف" else "Delete", color = Color(0xFFB3261E),
+                        fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { toDelete = null }) {
+                    Text(if (ar) "إلغاء" else "Cancel") }
+            })
+    }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(if (ar) "أدويتي" else "My medications", fontSize = 26.sp,
             fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
@@ -356,7 +382,9 @@ private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication)
             items(meds, key = { it.id }) { med ->
                 Card(shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.clickable { onEdit(med) }) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(med.name, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                             if (med.paused) Text(if (ar) "موقوف مؤقتًا" else "Paused",
@@ -373,6 +401,15 @@ private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication)
                                 color = if (stockWarning(med)) Color(0xFFB3261E) else Color.Gray,
                                 fontWeight = if (stockWarning(med)) FontWeight.Bold else FontWeight.Normal)
                         }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    // Small red round delete tab (option A)
+                    Box(Modifier.size(44.dp)
+                            .background(Color(0xFFD32F2F), CircleShape)
+                            .clickable { toDelete = med },
+                        contentAlignment = Alignment.Center) {
+                        Text("🗑", fontSize = 19.sp, color = Color.White)
+                    }
                     }
                 }
             }
