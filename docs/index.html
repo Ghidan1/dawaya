@@ -138,16 +138,25 @@
   const dots = [...dotsBox.children];
   function go(i) {
     idx = (i + cards.length) % cards.length;
-    cards[idx].scrollIntoView({behavior: 'smooth', inline: 'center', block: 'nearest'});
+    // Scroll only the carousel track itself, never the whole page.
+    const c = cards[idx];
+    track.scrollTo({left: c.offsetLeft - (track.clientWidth - c.clientWidth) / 2,
+                    behavior: 'smooth'});
     paint();
   }
   function paint() {
     cards.forEach((c, i) => c.classList.toggle('active', i === idx));
     dots.forEach((d, i) => d.classList.toggle('on', i === idx));
   }
+  let carouselVisible = true;
+  new IntersectionObserver(es => {
+    carouselVisible = es[0].isIntersecting;
+  }, {threshold: 0.35}).observe(track);
   function restart() {
     clearInterval(timer);
-    timer = setInterval(() => go(idx + 1), 3500);   // auto-advance like an album
+    // Auto-advance only while the carousel is on screen, so reading
+    // the footer/copyright below never gets yanked back up.
+    timer = setInterval(() => { if (carouselVisible) go(idx + 1); }, 3500);
   }
   document.querySelector('.nav.next').onclick = () => { go(idx + 1); restart(); };
   document.querySelector('.nav.prev').onclick = () => { go(idx - 1); restart(); };
