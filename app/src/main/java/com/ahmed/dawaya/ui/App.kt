@@ -842,6 +842,7 @@ private fun Label(text: String) {
     Spacer(Modifier.height(8.dp))
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                            onDark: (Boolean) -> Unit,
