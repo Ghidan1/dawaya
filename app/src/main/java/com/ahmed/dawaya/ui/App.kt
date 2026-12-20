@@ -856,20 +856,38 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             else "Allow auto-start, set battery to unrestricted, and allow exact alarms, or the system may delay reminders.",
             color = Color.Gray)
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = {
-            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${ctx.packageName}")))
-        }, Modifier.fillMaxWidth()) {
-            Text(if (ar) "إعدادات التطبيق في النظام" else "App system settings")
-        }
-        if (Build.VERSION.SDK_INT >= 31) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = {
-                runCatching { ctx.startActivity(Intent(
-                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                    Uri.parse("package:${ctx.packageName}"))) }
-            }, Modifier.fillMaxWidth()) {
-                Text(if (ar) "السماح بالتنبيهات الدقيقة" else "Allow exact alarms")
+        // Segmented pair with a | divider (Ahmed's design).
+        Card(shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+            modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable {
+                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${ctx.packageName}")))
+                    }.padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("⚙️", fontSize = 22.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (ar) "إعدادات النظام" else "System settings",
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = LocalTheme.current.primary)
+                }
+                Box(Modifier.width(1.5.dp).fillMaxHeight(0.65f)
+                    .background(LocalTheme.current.primary.copy(alpha = 0.35f)))
+                Column(Modifier.weight(1f).clickable {
+                        if (Build.VERSION.SDK_INT >= 31) runCatching {
+                            ctx.startActivity(Intent(
+                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.parse("package:${ctx.packageName}"))) }
+                    }.padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("⏰", fontSize = 22.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (ar) "التنبيهات الدقيقة" else "Exact alarms",
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = LocalTheme.current.primary)
+                }
             }
         }
         Spacer(Modifier.height(22.dp))
@@ -932,26 +950,45 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         Spacer(Modifier.height(22.dp))
         Text(if (ar) "النسخ الاحتياطي" else "Backup", fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = {
-            scope.launch {
-                val file = withContext(Dispatchers.IO) {
-                    val f = File(ctx.cacheDir, "dawaya-backup.json")
-                    f.writeText(backupToJson(meds, logs)); f
+        Card(shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+            modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable {
+                        scope.launch {
+                            val file = withContext(Dispatchers.IO) {
+                                val f = File(ctx.cacheDir, "dawaya-backup.json")
+                                f.writeText(backupToJson(meds, logs)); f
+                            }
+                            val uri = FileProvider.getUriForFile(ctx, "com.ahmed.dawaya.files", file)
+                            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }, if (ar) "مشاركة النسخة الاحتياطية" else "Share backup"))
+                        }
+                    }.padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("📤", fontSize = 22.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (ar) "تصدير نسخة" else "Export",
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = LocalTheme.current.primary)
                 }
-                val uri = FileProvider.getUriForFile(ctx, "com.ahmed.dawaya.files", file)
-                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "application/json"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }, if (ar) "مشاركة النسخة الاحتياطية" else "Share backup"))
+                Box(Modifier.width(1.5.dp).fillMaxHeight(0.65f)
+                    .background(LocalTheme.current.primary.copy(alpha = 0.35f)))
+                Column(Modifier.weight(1f).clickable {
+                        importLauncher.launch(arrayOf("application/json", "text/plain"))
+                    }.padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("📥", fontSize = 22.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (ar) "استيراد نسخة" else "Import",
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = LocalTheme.current.primary)
+                }
             }
-        }, Modifier.fillMaxWidth()) {
-            Text(if (ar) "تصدير نسخة احتياطية" else "Export backup")
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-            Modifier.fillMaxWidth()) {
-            Text(if (ar) "استيراد نسخة احتياطية" else "Import backup")
         }
         message?.let {
             Spacer(Modifier.height(12.dp))
