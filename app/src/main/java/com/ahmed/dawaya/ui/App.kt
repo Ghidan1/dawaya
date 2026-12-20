@@ -494,7 +494,7 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
                         color = Color.Gray)
                     if (streak > 0) {
                         Spacer(Modifier.height(10.dp))
-                        Box(Modifier.background(Color.White.copy(alpha = 0.75f),
+                        Box(Modifier.weight(1f).background(Color.White.copy(alpha = 0.75f),
                                 RoundedCornerShape(999.dp))
                             .padding(horizontal = 14.dp, vertical = 6.dp)) {
                             Text(if (ar) "🔥 سلسلة $streak يوم" else "🔥 $streak-day streak",
@@ -1021,16 +1021,16 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                                   onPick: (Int) -> Unit) {
                         Text(title, fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
                         Spacer(Modifier.height(8.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             options.forEach { (value, label) ->
                                 val on = value == selected
-                                Box(Modifier.background(
+                                Box(Modifier.weight(1f).background(
                                         if (on) LocalTheme.current.primary else Color.White,
                                         RoundedCornerShape(999.dp))
                                     .clickable { onPick(value) }
-                                    .padding(horizontal = 16.dp, vertical = 9.dp)) {
-                                    Text(label, color = if (on) Color.White else Color(0xFF33454F),
+                                    .padding(horizontal = 2.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, color = if (on) Color.White else Color(0xFF33454F), fontSize = 14.sp, maxLines = 1,
                                         fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                                 }
                             }
