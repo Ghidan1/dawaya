@@ -24,7 +24,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.9
+      - name: Restore signing keystore
+        env:
+          DAWAYA_KEYSTORE_B64: ${{ secrets.DAWAYA_KEYSTORE_B64 }}
+        run: echo "$DAWAYA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dawaya.keystore"
       - name: Test and build APK
+        env:
+          DAWAYA_KEYSTORE_PATH: ${{ runner.temp }}/dawaya.keystore
+          DAWAYA_KEYSTORE_PASSWORD: ${{ secrets.DAWAYA_KEYSTORE_PASSWORD }}
         run: gradle testDebugUnitTest assembleDebug --stacktrace
       - name: Verify APK
         run: |
@@ -35,7 +42,7 @@ jobs:
           "$AAPT" dump permissions "$APK" || true
           echo "INTERNET permission is expected since v1.1.0 (update check only)"
           "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 "$APK" | tail -2
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK" | head -5
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" | head -5
           sha256sum "$APK"
       - name: Rename APK to Dawaya.apk
         run: cp app/build/outputs/apk/debug/app-debug.apk Dawaya.apk && ls -lh Dawaya.apk
@@ -48,10 +55,10 @@ jobs:
       - name: Publish release v1.0.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.3
-          name: Dawaya v1.1.3 — دوايا
+          tag_name: v1.1.4
+          name: Dawaya v1.1.4 — دوايا
           body: |
-            دوايا v1.1.3 — متابع أدوية بسيط وخفيف، لوكال 100% من غير إنترنت:
+            دوايا v1.1.4 — متابع أدوية بسيط وخفيف، لوكال 100% من غير إنترنت:
 
             - جرعات النهاردة مرتبة بالساعة، الجرعة الجاية مميزة، وزرين كبار: أخدتها / أجلها.
             - إضافة دوا: الاسم والجرعة والمواعيد (مرة/مرتين/٣ مرات أو كل كام ساعة)، أيام الأسبوع، قبل/بعد الأكل، كورس أو مستمر، والأقراص المتبقية مع تنبيه قبل ما تخلص.

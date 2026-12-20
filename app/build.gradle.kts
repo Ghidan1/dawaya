@@ -12,18 +12,34 @@ android {
         applicationId = "com.ahmed.dawaya"
         minSdk = 29
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.1.3"
+        versionCode = 9
+        versionName = "1.1.4"
+    }
+    // Fixed signing key (from CI secrets) so updates install over old versions.
+    signingConfigs {
+        create("dawaya") {
+            val ksPath = System.getenv("DAWAYA_KEYSTORE_PATH")
+            if (ksPath != null) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("DAWAYA_KEYSTORE_PASSWORD")
+                keyAlias = "dawaya"
+                keyPassword = System.getenv("DAWAYA_KEYSTORE_PASSWORD")
+            }
+        }
     }
     buildTypes {
         // Ahmed asked for very light: R8 + resource shrinking even on the
         // debug-signed build we ship, so the APK stays small.
         debug {
+            if (System.getenv("DAWAYA_KEYSTORE_PATH") != null)
+                signingConfig = signingConfigs.getByName("dawaya")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         release {
+            if (System.getenv("DAWAYA_KEYSTORE_PATH") != null)
+                signingConfig = signingConfigs.getByName("dawaya")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
