@@ -242,7 +242,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { Notify.rescheduleAll(context); scheduleDailyUpdateCheck(context); scheduleFriendlyReminder(context) } finally { pending.finish() }
+            try { Notify.rescheduleAll(context); scheduleDailyUpdateCheck(context); scheduleFriendlyReminder(context); scheduleLowStockCheck(context) } finally { pending.finish() }
         }
     }
 }
@@ -360,4 +360,58 @@ fun scheduleFriendlyReminder(ctx: Context) {
         AlarmManager.ELAPSED_REALTIME_WAKEUP,
         android.os.SystemClock.elapsedRealtime() + 6 * 3600_000L,
         6 * 3600_000L, pi)
+}
+
+/** Low-stock alert: twice daily when 3 or fewer remain (Ahmed's request). */
+class LowStockReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent?) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val ar = Prefs(ctx).lang == "ar"
+                val low = DawayaDb.get(ctx).dao().allMeds().map { it.toItem() }
+                    .filter { !it.paused && (it.stockRemaining ?: 99.0) <= 3.0 }
+                if (low.isEmpty()) return@launch
+                val nm = ctx.getSystemService(NotificationManager::class.java)
+                val channel = "dawaya_stock"
+                if (nm.getNotificationChannel(channel) == null) {
+                    nm.createNotificationChannel(NotificationChannel(
+                        channel, "دوايا — المخزون", NotificationManager.IMPORTANCE_DEFAULT))
+                }
+                val open = PendingIntent.getActivity(ctx, 6161,
+                    Intent(ctx, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                low.forEachIndexed { i, med ->
+                    val left = med.stockRemaining ?: 0.0
+                    val leftText = if (left % 1.0 == 0.0) left.toInt().toString() else left.toString()
+                    val title = if (ar) "مخزون «${med.name}» قرب يخلص 💊"
+                                else "«${med.name}» is running low 💊"
+                    val body = if (ar) "فاضل $leftText بس، جبت منه تاني؟ نزود المخزون؟"
+                               else "Only $leftText left. Got more? Shall we top up the stock?"
+                    val notif = NotificationCompat.Builder(ctx, channel)
+                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setContentTitle(title).setContentText(body)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                        .setAutoCancel(true).setContentIntent(open).build()
+                    try { NotificationManagerCompat.from(ctx).notify(6161 + i, notif) }
+                    catch (e: SecurityException) { }
+                }
+            } finally { pending.finish() }
+        }
+    }
+}
+
+fun scheduleLowStockCheck(ctx: Context) {
+    val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+    val pi = PendingIntent.getBroadcast(ctx, 6160,
+        Intent(ctx, LowStockReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    // Twice daily: every 12 hours starting ~10:00.
+    val now = java.time.LocalDateTime.now()
+    var first = now.toLocalDate().atTime(10, 0)
+    if (first.isBefore(now)) first = first.plusHours(12)
+    if (first.isBefore(now)) first = first.plusHours(12)
+    val trigger = first.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    am.setInexactRepeating(AlarmManager.RTC_WAKEUP, trigger, 12 * 3600_000L, pi)
 }

@@ -23,7 +23,7 @@ import androidx.core.content.FileProvider
 
 /** Auto-update: checks GitHub releases only. No personal or medical data is sent. */
 object Update {
-    const val CURRENT_VERSION = "1.3.3"
+    const val CURRENT_VERSION = "1.4.0"
     private const val API = "https://api.github.com/repos/Ghidan1/dawaya/releases/latest"
     const val DOWNLOAD_URL = "https://github.com/Ghidan1/dawaya/releases/latest/download/Dawaya.apk"
     private const val CHANNEL = "dawaya_updates"
