@@ -1239,9 +1239,9 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             }
         }
         var friendly by remember { mutableStateOf(prefs.friendlyReminder) }
-        SettingSwitch(if (ar) "تذكير لطيف كل 6 ساعات 💊" else "Friendly reminder every 6 hours 💊", friendly) {
+        SettingSwitch(if (ar) "تذكير لطيف 10ص · 4ع · 10م 💊" else "Friendly reminder 10am · 4pm · 10pm 💊", friendly) {
             friendly = it; prefs.friendlyReminder = it
-            if (it) scheduleFriendlyReminder(ctx)
+            scheduleFriendlyReminder(ctx)
         }
         Spacer(Modifier.height(18.dp))
         Text(if (ar) "عشان التنبيهات توصل في ميعادها على موبايلك:"
