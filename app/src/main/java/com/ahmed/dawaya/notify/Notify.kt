@@ -126,7 +126,7 @@ object Notify {
     private fun notifId(medId: Long, at: Long, kind: Int = 0): Int =
         (medId * 10000 + (at / 60_000L % 900) * 10 + kind).toInt()
 
-    fun showDose(ctx: Context, med: Medication, scheduledAt: Long, pre: Boolean = false, repeat: Boolean = false) {
+    fun showDose(ctx: Context, med: Medication, scheduledAt: Long, pre: Boolean = false, repeat: Boolean = false, repeatsLeft: Int = 1) {
         ensureChannel(ctx)
         val ar = Prefs(ctx).lang == "ar"
         val open = PendingIntent.getActivity(
@@ -157,7 +157,10 @@ object Notify {
                 pending(ctx, ACTION_SNOOZE, med.id, scheduledAt, 4))
         }
         try {
-            val kind = when { pre -> 1; repeat -> 2 + (System.currentTimeMillis() / 60_000L % 5).toInt(); else -> 0 }
+            // Repeat intervals (10/15/30/60) are all multiples of 5 minutes, so a
+            // time-based kind collided and each repeat replaced the previous one.
+            // repeatsLeft (5..1) gives every repeat its own stable kind 2..6.
+            val kind = when { pre -> 1; repeat -> 2 + (5 - repeatsLeft.coerceIn(1, 5)); else -> 0 }
             NotificationManagerCompat.from(ctx).notify(notifId(med.id, scheduledAt, kind), builder.build())
         } catch (e: SecurityException) { }
     }
@@ -221,8 +224,8 @@ class AlarmReceiver : BroadcastReceiver() {
                         val snoozeActive = (existing?.snoozedUntil ?: 0) > System.currentTimeMillis()
                         if (existing?.status != DoseStatus.TAKEN && existing?.status != DoseStatus.SKIPPED
                             && !snoozeActive && !med.paused) {
-                            Notify.showDose(context, med, at, repeat = true)
                             val left = intent.getIntExtra(Notify.EXTRA_LEFT, 1)
+                            Notify.showDose(context, med, at, repeat = true, repeatsLeft = left)
                             if (left > 1) Notify.scheduleRepeat(context, medId, at, left - 1)
                         }
                     }
