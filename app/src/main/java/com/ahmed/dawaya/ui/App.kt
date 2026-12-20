@@ -336,7 +336,8 @@ private fun TodayScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>
             Text(if (ar) "مفيش جرعات النهاردة ✓" else "No doses today ✓",
                 fontSize = 18.sp, color = Color.Gray)
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)) {
                 items(doses, key = { "${it.med.id}-${it.scheduledAt}" }) { dose ->
                     DoseCard(ar, dose, now, isNext = dose == next,
                         onTaken = { scope.launch(Dispatchers.IO) { DoseActions.markTaken(ctx, dose) } },
@@ -443,7 +444,8 @@ private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication)
             Text(if (ar) "مفيش أدوية لسه، دوس + وضيف أول دوا" else "No medications yet — tap +",
                 color = Color.Gray)
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)) {
             items(meds, key = { it.id }) { med ->
                 Card(shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.clickable { onEdit(med) }) {
@@ -1011,6 +1013,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                         type = "application/json"
                         putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = android.content.ClipData.newUri(ctx.contentResolver, "dawaya-backup", uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }, if (ar) "مشاركة النسخة الاحتياطية" else "Share backup"))
                 }) { Text(if (ar) "مشاركة" else "Share") }

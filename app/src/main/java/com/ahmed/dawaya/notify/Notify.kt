@@ -70,14 +70,24 @@ object Notify {
     private fun setAlarm(ctx: Context, at: Long, pi: PendingIntent) {
         if (at <= System.currentTimeMillis()) return
         val am = ctx.getSystemService(AlarmManager::class.java)
+        // Alarm-clock alarms are never deferred by battery saving, so dose
+        // reminders land on the exact second (Ahmed hit 2-5 min delays).
         try {
-            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-            } else {
+            val show = PendingIntent.getActivity(ctx, 4242,
+                Intent(ctx, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi)
+        } catch (e: Exception) {
+            try {
+                if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                }
+            } catch (e2: SecurityException) {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             }
-        } catch (e: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         }
     }
 
@@ -113,8 +123,8 @@ object Notify {
         DawayaWidget.refresh(ctx)
     }
 
-    private fun notifId(medId: Long, at: Long): Int =
-        (medId * 1000 + (at / 60_000L % 900)).toInt()
+    private fun notifId(medId: Long, at: Long, kind: Int = 0): Int =
+        (medId * 10000 + (at / 60_000L % 900) * 10 + kind).toInt()
 
     fun showDose(ctx: Context, med: Medication, scheduledAt: Long, pre: Boolean = false, repeat: Boolean = false) {
         ensureChannel(ctx)
@@ -147,12 +157,14 @@ object Notify {
                 pending(ctx, ACTION_SNOOZE, med.id, scheduledAt, 4))
         }
         try {
-            NotificationManagerCompat.from(ctx).notify(notifId(med.id, scheduledAt), builder.build())
+            val kind = when { pre -> 1; repeat -> 2 + (System.currentTimeMillis() / 60_000L % 5).toInt(); else -> 0 }
+            NotificationManagerCompat.from(ctx).notify(notifId(med.id, scheduledAt, kind), builder.build())
         } catch (e: SecurityException) { }
     }
 
     fun cancelNotification(ctx: Context, medId: Long, at: Long) {
-        NotificationManagerCompat.from(ctx).cancel(notifId(medId, at))
+        // Clear pre + main + every repeat variant for this dose at once.
+        for (kind in 0..7) NotificationManagerCompat.from(ctx).cancel(notifId(medId, at, kind))
     }
 
     fun scheduleRepeat(ctx: Context, medId: Long, scheduledAt: Long,
