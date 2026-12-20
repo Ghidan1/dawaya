@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -849,8 +850,9 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
-    var pre by remember { mutableStateOf(prefs.preReminder) }
-    var repeat by remember { mutableStateOf(prefs.repeatReminder) }
+    var preMin by remember { mutableStateOf(prefs.preMinutes) }
+    var repMin by remember { mutableStateOf(prefs.repeatMinutes) }
+    var repCount by remember { mutableStateOf(prefs.repeatCount) }
     var message by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<Pair<List<Medication>, List<DoseLog>>?>(null) }
 
@@ -978,13 +980,66 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                         Text(if (ar) "إغلاق" else "Close") }
                 })
         }
-        SettingSwitch(if (ar) "تنبيه قبل الجرعة بـ5 دقائق" else "Remind 5 min before", pre) {
-            pre = it; prefs.preReminder = it
+        // Flexible reminders: lead time, repeat interval, repeat count.
+        @Composable
+        fun ChoiceRow(title: String, options: List<Pair<Int, String>>, selected: Int,
+                      onPick: (Int) -> Unit) {
+            Text(title, fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { (value, label) ->
+                    val on = value == selected
+                    Box(Modifier.background(
+                            if (on) LocalTheme.current.primary else Color.White,
+                            RoundedCornerShape(999.dp))
+                        .clickable { onPick(value) }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)) {
+                        Text(label, color = if (on) Color.White else Color(0xFF33454F),
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        val minLabel = { m: Int ->
+            when {
+                m == 0 -> if (ar) "بدون" else "Off"
+                m == 60 -> if (ar) "ساعة" else "1 hour"
+                else -> if (ar) "$m دقيقة" else "$m min"
+            }
+        }
+        ChoiceRow(if (ar) "🔔 تنبيه قبل الجرعة" else "🔔 Remind before dose",
+            listOf(0, 5, 10, 15, 30).map { it to minLabel(it) }, preMin) {
+            preMin = it; prefs.preMinutes = it
             scope.launch(Dispatchers.IO) { Notify.rescheduleAll(ctx) }
         }
-        SettingSwitch(if (ar) "إعادة التنبيه لو مردتش بعد 30 دقيقة"
-                      else "Repeat if no response after 30 min", repeat) {
-            repeat = it; prefs.repeatReminder = it
+        ChoiceRow(if (ar) "🔁 إعادة التذكير لو مردتش" else "🔁 Repeat if no response",
+            listOf(0, 10, 15, 30, 60).map { it to minLabel(it) }, repMin) {
+            repMin = it; prefs.repeatMinutes = it
+        }
+        if (repMin > 0) {
+            ChoiceRow(if (ar) "عدد مرات الإعادة" else "Repeat count",
+                listOf(1, 2, 3, 5).map { it to
+                    if (ar) when (it) { 1 -> "مرة"; 2 -> "مرتين"; else -> "$it مرات" }
+                    else "$it×" }, repCount) {
+                repCount = it; prefs.repeatCount = it
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+                shape = RoundedCornerShape(16.dp)) {
+                Text(if (ar)
+                    "مثال: جرعة 10:00" +
+                    (if (preMin > 0) "، تنبيه قبلها بـ$preMin دقيقة" else "") +
+                    "، ولو مردتش نكرر كل $repMin دقيقة " +
+                    (if (repCount == 1) "مرة واحدة" else "$repCount مرات") +
+                    " وبعدين نسكت. زرار «أجلها» بيأجل $repMin دقيقة."
+                    else "Example: 10:00 dose" +
+                    (if (preMin > 0) ", reminded $preMin min before" else "") +
+                    ", repeated every $repMin min ×$repCount if no response. " +
+                    "Snooze postpones $repMin min.",
+                    Modifier.padding(14.dp), color = Color(0xFF33454F))
+            }
+            Spacer(Modifier.height(16.dp))
         }
         var friendly by remember { mutableStateOf(prefs.friendlyReminder) }
         SettingSwitch(if (ar) "تذكير لطيف كل 6 ساعات 💊" else "Friendly reminder every 6 hours 💊", friendly) {

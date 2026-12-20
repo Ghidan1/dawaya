@@ -39,6 +39,7 @@ object Notify {
     const val ACTION_SNOOZE = "com.ahmed.dawaya.SNOOZE"
     const val EXTRA_MED = "med_id"
     const val EXTRA_AT = "scheduled_at"
+    const val EXTRA_LEFT = "repeats_left"
 
     // Alarm slots per medication (unique request codes avoid PendingIntent collisions)
     private const val SLOT_MAIN = 0
@@ -55,9 +56,10 @@ object Notify {
         }
     }
 
-    private fun pending(ctx: Context, action: String, medId: Long, at: Long, slot: Int): PendingIntent {
+    private fun pending(ctx: Context, action: String, medId: Long, at: Long, slot: Int,
+                        left: Int = 0): PendingIntent {
         val intent = Intent(ctx, AlarmReceiver::class.java).setAction(action)
-            .putExtra(EXTRA_MED, medId).putExtra(EXTRA_AT, at)
+            .putExtra(EXTRA_MED, medId).putExtra(EXTRA_AT, at).putExtra(EXTRA_LEFT, left)
         val code = (medId * 100 + slot).toInt()
         return PendingIntent.getBroadcast(
             ctx, code, intent,
@@ -95,8 +97,9 @@ object Notify {
         if (med.paused) return
         val next = nextDoseOf(med, logs, System.currentTimeMillis(), ZoneId.systemDefault()) ?: return
         setAlarm(ctx, next.effectiveAt, pending(ctx, ACTION_FIRE, med.id, next.scheduledAt, SLOT_MAIN))
-        if (Prefs(ctx).preReminder) {
-            val preAt = next.effectiveAt - 5 * 60_000L
+        val preMin = Prefs(ctx).preMinutes
+        if (preMin > 0) {
+            val preAt = next.effectiveAt - preMin * 60_000L
             if (preAt > System.currentTimeMillis()) {
                 setAlarm(ctx, preAt, pending(ctx, ACTION_PRE, med.id, next.scheduledAt, SLOT_PRE))
             }
@@ -124,7 +127,7 @@ object Notify {
         )
         val doseText = "${formatAmount(med.amount)} × ${formLabel(med, ar)}"
         val title = when {
-            pre -> if (ar) "بعد 5 دقايق: ${med.name}" else "In 5 minutes: ${med.name}"
+            pre -> if (ar) "بعد ${Prefs(ctx).preMinutes} دقايق: ${med.name}" else "In ${Prefs(ctx).preMinutes} minutes: ${med.name}"
             repeat -> if (ar) "لسه ما أخدتش ${med.name}" else "Still not taken: ${med.name}"
             else -> if (ar) "ميعاد ${med.name}" else "Time for ${med.name}"
         }
@@ -139,7 +142,8 @@ object Notify {
         if (!pre) {
             builder.addAction(0, if (ar) "أخدتها ✓" else "Taken",
                 pending(ctx, ACTION_TAKEN, med.id, scheduledAt, 3))
-            builder.addAction(0, if (ar) "أجلها 15 دقيقة" else "Snooze 15m",
+            val snoozeMin = Prefs(ctx).repeatMinutes.takeIf { it > 0 } ?: 15
+            builder.addAction(0, if (ar) "أجلها $snoozeMin دقيقة" else "Snooze ${snoozeMin}m",
                 pending(ctx, ACTION_SNOOZE, med.id, scheduledAt, 4))
         }
         try {
@@ -151,10 +155,12 @@ object Notify {
         NotificationManagerCompat.from(ctx).cancel(notifId(medId, at))
     }
 
-    fun scheduleRepeat(ctx: Context, medId: Long, scheduledAt: Long) {
-        if (!Prefs(ctx).repeatReminder) return
-        setAlarm(ctx, System.currentTimeMillis() + 30 * 60_000L,
-            pending(ctx, ACTION_REPEAT, medId, scheduledAt, SLOT_REPEAT))
+    fun scheduleRepeat(ctx: Context, medId: Long, scheduledAt: Long,
+                       left: Int = Prefs(ctx).repeatCount) {
+        val mins = Prefs(ctx).repeatMinutes
+        if (mins <= 0 || left <= 0) return
+        setAlarm(ctx, System.currentTimeMillis() + mins * 60_000L,
+            pending(ctx, ACTION_REPEAT, medId, scheduledAt, SLOT_REPEAT, left))
     }
 
     private fun formLabel(med: Medication, ar: Boolean): String = when (med.form.name) {
@@ -204,6 +210,8 @@ class AlarmReceiver : BroadcastReceiver() {
                         if (existing?.status != DoseStatus.TAKEN && existing?.status != DoseStatus.SKIPPED
                             && !snoozeActive && !med.paused) {
                             Notify.showDose(context, med, at, repeat = true)
+                            val left = intent.getIntExtra(Notify.EXTRA_LEFT, 1)
+                            if (left > 1) Notify.scheduleRepeat(context, medId, at, left - 1)
                         }
                     }
                     Notify.ACTION_TAKEN -> {
@@ -217,7 +225,8 @@ class AlarmReceiver : BroadcastReceiver() {
                         Notify.rescheduleAll(context)
                     }
                     Notify.ACTION_SNOOZE -> {
-                        val until = snoozedUntil(at, System.currentTimeMillis(), 15)
+                        val until = snoozedUntil(at, System.currentTimeMillis(),
+                            Prefs(context).repeatMinutes.takeIf { it > 0 } ?: 15)
                         val log = DoseLog(existing?.id ?: 0, medId, at, DoseStatus.SNOOZED, snoozedUntil = until)
                         dao.upsertLog(DoseLogEntity.of(log))
                         Notify.cancelNotification(context, medId, at)

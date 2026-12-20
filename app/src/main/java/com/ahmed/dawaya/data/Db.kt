@@ -110,8 +110,16 @@ class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("dawaya_prefs", Context.MODE_PRIVATE)
     var lang: String get() = p.getString("lang", "ar") ?: "ar"; set(v) = p.edit().putString("lang", v).apply()
     var dark: Boolean get() = p.getBoolean("dark", false); set(v) = p.edit().putBoolean("dark", v).apply()
-    var preReminder: Boolean get() = p.getBoolean("pre", true); set(v) = p.edit().putBoolean("pre", v).apply()
-    var repeatReminder: Boolean get() = p.getBoolean("repeat", true); set(v) = p.edit().putBoolean("repeat", v).apply()
+    // Flexible reminders (migrates old on/off toggles: off -> 0 minutes)
+    var preMinutes: Int
+        get() = if (p.contains("preMin")) p.getInt("preMin", 5)
+                else if (p.getBoolean("pre", true)) 5 else 0
+        set(v) = p.edit().putInt("preMin", v).apply()
+    var repeatMinutes: Int
+        get() = if (p.contains("repMin")) p.getInt("repMin", 30)
+                else if (p.getBoolean("repeat", true)) 30 else 0
+        set(v) = p.edit().putInt("repMin", v).apply()
+    var repeatCount: Int get() = p.getInt("repCount", 1); set(v) = p.edit().putInt("repCount", v).apply()
     var friendlyReminder: Boolean get() = p.getBoolean("friendly6h", true); set(v) = p.edit().putBoolean("friendly6h", v).apply()
     var theme: String get() = p.getString("theme", "ocean") ?: "ocean"; set(v) = p.edit().putString("theme", v).apply()
     var autoUpdate: Boolean get() = p.getBoolean("autoupd", true); set(v) = p.edit().putBoolean("autoupd", v).apply()
