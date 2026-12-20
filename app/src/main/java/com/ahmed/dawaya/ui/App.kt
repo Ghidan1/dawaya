@@ -982,6 +982,44 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             }
         }
     }
+    var savedBackupUri by remember { mutableStateOf<Uri?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri)?.use {
+                        it.write(backupToJson(meds, logs).toByteArray())
+                    } ?: throw IllegalStateException("no stream")
+                }
+                savedBackupUri = uri
+            } catch (e: Exception) {
+                message = if (ar) "معرفناش نحفظ النسخة، جرب مكان تاني"
+                          else "Could not save the backup, try another location"
+            }
+        }
+    }
+    if (savedBackupUri != null) {
+        AlertDialog(onDismissRequest = { savedBackupUri = null },
+            title = { Text(if (ar) "✓ اتحفظت النسخة بنجاح" else "✓ Backup saved") },
+            text = { Text(if (ar) "تحب تبعت نسخة كمان واتساب أو إيميل؟"
+                           else "Want to send a copy too, e.g. WhatsApp or email?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = savedBackupUri; savedBackupUri = null
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, if (ar) "مشاركة النسخة الاحتياطية" else "Share backup"))
+                }) { Text(if (ar) "مشاركة" else "Share") }
+            },
+            dismissButton = {
+                TextButton(onClick = { savedBackupUri = null }) {
+                    Text(if (ar) "لا شكرًا" else "No thanks") }
+            })
+    }
     if (pendingImport != null) {
         val (importedMeds, importedLogs) = pendingImport!!
         AlertDialog(onDismissRequest = { pendingImport = null },
@@ -1217,111 +1255,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clickable {
-                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${ctx.packageName}")))
-                    }.padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("⚙️", fontSize = 22.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(if (ar) "إعدادات النظام" else "System settings",
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = LocalTheme.current.primary)
-                }
-                Box(Modifier.width(1.5.dp).fillMaxHeight(0.65f)
-                    .background(LocalTheme.current.primary.copy(alpha = 0.35f)))
-                Column(Modifier.weight(1f).clickable {
-                        if (Build.VERSION.SDK_INT >= 31) runCatching {
-                            ctx.startActivity(Intent(
-                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                Uri.parse("package:${ctx.packageName}"))) }
-                    }.padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("⏰", fontSize = 22.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(if (ar) "التنبيهات الدقيقة" else "Exact alarms",
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = LocalTheme.current.primary)
-                }
-            }
-        }
-        Spacer(Modifier.height(22.dp))
-        Text(if (ar) "التحديثات" else "Updates", fontWeight = FontWeight.Bold,
-            color = LocalTheme.current.primary)
-        var autoUpd by remember { mutableStateOf(prefs.autoUpdate) }
-        SettingSwitch(if (ar) "التحقق التلقائي من التحديثات" else "Automatic update check", autoUpd) {
-            autoUpd = it; prefs.autoUpdate = it
-        }
-        Text(if (ar) "نسختك الحالية ${Update.CURRENT_VERSION}. التحقق بيتصل بـGitHub بس، ومفيش أي بيانات شخصية أو طبية بتتبعت."
-             else "Current version ${Update.CURRENT_VERSION}. Checks GitHub only; no personal or medical data is sent.",
-            color = Color.Gray, fontSize = 14.sp)
-        Spacer(Modifier.height(10.dp))
-        // Small icon buttons side by side instead of full-width buttons.
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Card(shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
-                modifier = Modifier.weight(1f).clickable {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://ghidan1.github.io/dawaya/")))
-                }) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🌐", fontSize = 24.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(if (ar) "صفحة التطبيق" else "Webpage",
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = LocalTheme.current.primary)
-                }
-            }
-            Card(shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
-                modifier = Modifier.weight(1f).clickable {
-                    scope.launch {
-                        val rel = Update.check(ctx, force = true)
-                        message = when {
-                            rel != null -> if (ar) "في نسخة جديدة ${rel.version}، جاري التحميل…"
-                                           else "Version ${rel.version} available, downloading…"
-                            else -> if (ar) "نسختك هي الأحدث ✓" else "You're on the latest version ✓"
-                        }
-                        if (rel != null) {
-                            val ok = Update.downloadAndInstall(ctx, rel) { pct ->
-                                message = if (ar) "بينزّل التحديث… $pct%" else "Downloading… $pct%"
-                            }
-                            if (!ok) ctx.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
-                        }
-                    }
-                }) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🔄", fontSize = 24.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(if (ar) "تحقق من تحديث" else "Check update",
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = LocalTheme.current.primary)
-                }
-            }
-        }
-        Spacer(Modifier.height(22.dp))
-        Text(if (ar) "النسخ الاحتياطي" else "Backup", fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
-        Spacer(Modifier.height(8.dp))
-        Card(shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
-            modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable {
-                        scope.launch {
-                            val file = withContext(Dispatchers.IO) {
-                                val f = File(ctx.cacheDir, "dawaya-backup.json")
-                                f.writeText(backupToJson(meds, logs)); f
-                            }
-                            val uri = FileProvider.getUriForFile(ctx, "com.ahmed.dawaya.files", file)
-                            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                type = "application/json"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }, if (ar) "مشاركة النسخة الاحتياطية" else "Share backup"))
-                        }
+                        exportLauncher.launch("dawaya-backup.json")
                     }.padding(vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("📤", fontSize = 22.sp)
