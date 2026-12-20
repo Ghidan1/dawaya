@@ -62,68 +62,74 @@
   .note{background:#FFF3DF;border:1px solid var(--amber);border-radius:14px;padding:10px 16px}
   footer{text-align:center;color:#6B7B85;padding:26px 20px 40px;font-size:14px}
   a{color:var(--bright)}
+  .lang{position:absolute;top:16px;inset-inline-end:16px;z-index:3;background:rgba(255,255,255,.18);
+        color:#fff;border:1px solid rgba(255,255,255,.55);border-radius:999px;padding:7px 16px;
+        font-size:15px;font-weight:700;cursor:pointer}
+  .lang:hover{background:rgba(255,255,255,.32)}
+  html[dir="ltr"] summary::after{float:right}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <header>
+  <button class="lang" id="langBtn">🌐 English</button>
   <div class="icon">💊</div>
-  <h1>دوايا</h1>
-  <p>متابع أدوية بسيط وخفيف: جرعاتك مرتبة بالساعة، وتنبيه في ميعاد كل جرعة — من غير زحمة ومن غير حسابات.</p>
-  <a class="download" href="https://github.com/Ghidan1/dawaya/releases/latest/download/Dawaya.apk">⬇ تحميل Dawaya.apk</a>
-  <div class="meta">أندرويد · حوالي 7 ميجا · عربي وإنجليزي · مجاني · تحديث تلقائي</div>
+  <h1 data-en="Dawaya">دوايا</h1>
+  <p data-en="A simple, light medication tracker: your doses sorted by time, with a reminder for every dose — no clutter, no accounts.">متابع أدوية بسيط وخفيف: جرعاتك مرتبة بالساعة، وتنبيه في ميعاد كل جرعة — من غير زحمة ومن غير حسابات.</p>
+  <a class="download" href="https://github.com/Ghidan1/dawaya/releases/latest/download/Dawaya.apk" data-en="⬇ Download Dawaya.apk">⬇ تحميل Dawaya.apk</a>
+  <div class="meta" data-en="Android · ~7 MB · Arabic & English · Free · Auto-update">أندرويد · حوالي 7 ميجا · عربي وإنجليزي · مجاني · تحديث تلقائي</div>
 </header>
 <main>
-  <h2>بيعمل إيه؟ ✨</h2>
+  <h2 data-en="What does it do? ✨">بيعمل إيه؟ ✨</h2>
   <div class="carousel">
     <button class="nav prev" aria-label="السابق">›</button>
     <div class="track" id="track">
-      <div class="card"><span class="emoji">🗓️</span><h3>جرعات النهاردة</h3><p>جرعات اليوم مرتبة بالساعة، الجرعة الجاية مميزة، وزرين كبار: «أخدتها» و«أجلها»، وتراجع أحمر واضح لو غلطت.</p></div>
-      <div class="card"><span class="emoji">🔔</span><h3>تنبيهات في الميعاد</h3><p>إشعار عند كل جرعة بأزرار من الإشعار نفسه، تنبيه قبلها بـ5 دقائق، وإعادة لو مردتش.</p></div>
-      <div class="card"><span class="emoji">⏰</span><h3>مواعيد مرنة</h3><p>مرة أو مرتين أو 3 مرات، أو كل 4/6/8/12/24 ساعة، أيام أسبوع محددة، قبل أو بعد الأكل، كورس أو مستمر.</p></div>
-      <div class="card"><span class="emoji">📦</span><h3>تنبيه قبل النفاد</h3><p>سجّل الأقراص اللي عندك ودوايا ينبهك قبل ما الدوا يخلص بيومين.</p></div>
-      <div class="card"><span class="emoji">🪟</span><h3>ودجت جلاسية تفاعلية</h3><p>ودجت شفافة صغيرة على الشاشة الرئيسية، دوس على الجرعة تتسجل، ودوس تاني تتراجع.</p></div>
-      <div class="card"><span class="emoji">📈</span><h3>سجل التزام حيوي</h3><p>دايرة نسبة أسبوعية، سلسلة أيام متتالية 🔥، أعمدة آخر 7 أيام، والتزام كل دوا لوحده.</p></div>
-      <div class="card"><span class="emoji">💬</span><h3>تذكير لطيف بالعامية</h3><p>كل 6 ساعات رسالة لطيفة بتطمن عليك وتقولك لسه عندك كام جرعة النهاردة، من 8 الصبح لـ11 بالليل.</p></div>
-      <div class="card"><span class="emoji">🗑️</span><h3>حذف بضغطة</h3><p>تاب أحمر صغير جنب كل دوا خلص أو مش محتاجه، مع تأكيد قبل الحذف النهائي.</p></div>
-      <div class="card"><span class="emoji">🎨</span><h3>8 ثيمات وتحديث تلقائي</h3><p>ثيمات ملونة، تحديث بينزل جوه التطبيق بشريط تقدم، ونسخ احتياطي JSON.</p></div>
+      <div class="card"><span class="emoji">🗓️</span><h3 data-en="Today's doses">جرعات النهاردة</h3><p data-en="Today's doses sorted by time, next dose highlighted, two big buttons: Taken and Snooze, plus a clear red undo.">جرعات اليوم مرتبة بالساعة، الجرعة الجاية مميزة، وزرين كبار: «أخدتها» و«أجلها»، وتراجع أحمر واضح لو غلطت.</p></div>
+      <div class="card"><span class="emoji">🔔</span><h3 data-en="On-time reminders">تنبيهات في الميعاد</h3><p data-en="A notification for every dose with action buttons, a 5-minute early reminder, and a repeat if you don't respond.">إشعار عند كل جرعة بأزرار من الإشعار نفسه، تنبيه قبلها بـ5 دقائق، وإعادة لو مردتش.</p></div>
+      <div class="card"><span class="emoji">⏰</span><h3 data-en="Flexible schedules">مواعيد مرنة</h3><p data-en="Once, twice or 3 times a day, or every 4/6/8/12/24 hours, specific weekdays, before or after food, course or ongoing.">مرة أو مرتين أو 3 مرات، أو كل 4/6/8/12/24 ساعة، أيام أسبوع محددة، قبل أو بعد الأكل، كورس أو مستمر.</p></div>
+      <div class="card"><span class="emoji">📦</span><h3 data-en="Low-stock warning">تنبيه قبل النفاد</h3><p data-en="Record how many pills you have and Dawaya warns you two days before running out.">سجّل الأقراص اللي عندك ودوايا ينبهك قبل ما الدوا يخلص بيومين.</p></div>
+      <div class="card"><span class="emoji">🪟</span><h3 data-en="Glassy interactive widget">ودجت جلاسية تفاعلية</h3><p data-en="A small translucent home-screen widget: tap a dose to mark it taken, tap again to undo.">ودجت شفافة صغيرة على الشاشة الرئيسية، دوس على الجرعة تتسجل، ودوس تاني تتراجع.</p></div>
+      <div class="card"><span class="emoji">📈</span><h3 data-en="Lively adherence log">سجل التزام حيوي</h3><p data-en="Weekly percentage ring, day streak 🔥, last-7-days bars, and adherence per medication.">دايرة نسبة أسبوعية، سلسلة أيام متتالية 🔥، أعمدة آخر 7 أيام، والتزام كل دوا لوحده.</p></div>
+      <div class="card"><span class="emoji">💬</span><h3 data-en="Friendly check-ins">تذكير لطيف بالعامية</h3><p data-en="Every 6 hours a gentle message checks on you and tells you how many doses are left today, 8 AM to 11 PM.">كل 6 ساعات رسالة لطيفة بتطمن عليك وتقولك لسه عندك كام جرعة النهاردة، من 8 الصبح لـ11 بالليل.</p></div>
+      <div class="card"><span class="emoji">🗑️</span><h3 data-en="One-tap delete">حذف بضغطة</h3><p data-en="A small red tab beside every finished medication, with confirmation before deleting.">تاب أحمر صغير جنب كل دوا خلص أو مش محتاجه، مع تأكيد قبل الحذف النهائي.</p></div>
+      <div class="card"><span class="emoji">🎨</span><h3 data-en="8 themes & auto-update">8 ثيمات وتحديث تلقائي</h3><p data-en="Colorful themes, updates that download inside the app with a progress bar, and JSON backup.">ثيمات ملونة، تحديث بينزل جوه التطبيق بشريط تقدم، ونسخ احتياطي JSON.</p></div>
     </div>
     <button class="nav next" aria-label="التالي">‹</button>
   </div>
   <div class="dots" id="dots"></div>
-  <p class="hint">اسحب يمين وشمال 👆</p>
+  <p class="hint" data-en="Swipe left and right 👆">اسحب يمين وشمال 👆</p>
 
-  <h2>الثيمات 🎨</h2>
+  <h2 data-en="Themes 🎨">الثيمات 🎨</h2>
   <div class="themes">
-    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#1283C4,#0A4D7A)"></div>المحيطي</div>
-    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#2E8B6E,#1E5B4A)"></div>سكينة</div>
-    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#D45D7E,#B23A5B)"></div>الورد والصنوبر</div>
-    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#6C5CE7,#4B3F9E)"></div>صباح بنفسجي</div>
-    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#F0A63C,#9A6200)"></div>رفيق</div>
-    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#3D4099,#23255E)"></div>ليل فلكي</div>
-    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#9B7BFF,#6A4AE0)"></div>حلوى</div>
-    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#F07818,#C75B12)"></div>تنفّس</div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#1283C4,#0A4D7A)"></div><span data-en="Ocean">المحيطي</span></div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#2E8B6E,#1E5B4A)"></div><span data-en="Serenity">سكينة</span></div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#D45D7E,#B23A5B)"></div><span data-en="Rosé Pine">الورد والصنوبر</span></div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#6C5CE7,#4B3F9E)"></div><span data-en="Violet Morning">صباح بنفسجي</span></div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#F0A63C,#9A6200)"></div><span data-en="Buddy">رفيق</span></div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#3D4099,#23255E)"></div><span data-en="Night Sky">ليل فلكي</span></div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#9B7BFF,#6A4AE0)"></div><span data-en="Candy">حلوى</span></div>
+    <div class="theme"><div class="dot" style="background:linear-gradient(145deg,#F07818,#C75B12)"></div><span data-en="Breathe">تنفّس</span></div>
   </div>
 
   <details>
-    <summary>📲 التثبيت</summary>
-    <p>نزّل <b>Dawaya.apk</b> من الزر اللي فوق وثبّته. أندرويد ممكن يطلب السماح بالتثبيت من المتصفح أول مرة، دي خطوة عادية خارج متجر Play. بعد التثبيت فعّل «التشغيل التلقائي» وخلي البطارية «بدون قيود» لدوايا عشان التنبيهات والتحديثات توصل في ميعادها، خصوصًا على OPPO وXiaomi.</p>
-    <p class="note">⚠ دوايا متابع ومساعد تذكير فقط، وليس بديلًا عن إرشادات الطبيب أو الصيدلي.</p>
+    <summary data-en="📲 Install">📲 التثبيت</summary>
+    <p data-en-html="Download <b>Dawaya.apk</b> from the button above and install it. Android may ask to allow installing from your browser the first time — that is normal outside the Play Store. After installing, enable Auto-start and set battery to Unrestricted for Dawaya so reminders and updates arrive on time, especially on OPPO and Xiaomi.">نزّل <b>Dawaya.apk</b> من الزر اللي فوق وثبّته. أندرويد ممكن يطلب السماح بالتثبيت من المتصفح أول مرة، دي خطوة عادية خارج متجر Play. بعد التثبيت فعّل «التشغيل التلقائي» وخلي البطارية «بدون قيود» لدوايا عشان التنبيهات والتحديثات توصل في ميعادها، خصوصًا على OPPO وXiaomi.</p>
+    <p class="note" data-en="⚠ Dawaya is a tracking and reminder aid only, not a substitute for your doctor or pharmacist.">⚠ دوايا متابع ومساعد تذكير فقط، وليس بديلًا عن إرشادات الطبيب أو الصيدلي.</p>
   </details>
   <details>
-    <summary>🔒 سياسة الخصوصية</summary>
-    <p>بيانات أدويتك وجرعاتك محفوظة على موبايلك فقط، ولا تُرسل لأي خادم. لا إعلانات ولا أدوات تتبع ولا حسابات. الاتصال الوحيد بالإنترنت هو التحقق الاختياري من وجود تحديث جديد على GitHub، ولا يتضمن أي بيانات شخصية أو طبية. النسخ الاحتياطي ملف JSON تصدّره وتشاركه بنفسك.</p>
+    <summary data-en="🔒 Privacy policy">🔒 سياسة الخصوصية</summary>
+    <p data-en="Your medication and dose data stays on your phone only and is never sent to any server. No ads, no trackers, no accounts. The only internet use is the optional check for a new update on GitHub, with no personal or medical data. Backup is a JSON file you export and share yourself.">بيانات أدويتك وجرعاتك محفوظة على موبايلك فقط، ولا تُرسل لأي خادم. لا إعلانات ولا أدوات تتبع ولا حسابات. الاتصال الوحيد بالإنترنت هو التحقق الاختياري من وجود تحديث جديد على GitHub، ولا يتضمن أي بيانات شخصية أو طبية. النسخ الاحتياطي ملف JSON تصدّره وتشاركه بنفسك.</p>
   </details>
   <details>
-    <summary>📜 شروط الاستخدام</summary>
-    <p>باستخدامك دوايا أنت توافق على أن التطبيق أداة تذكير وتنظيم فقط، وأن مسؤولية الالتزام بتعليمات الطبيب والصيدلي تقع عليك. التنبيهات قد تتأخر أو لا تصل بسبب إعدادات البطارية أو نظام التشغيل، فلا تعتمد على التطبيق وحده في الأدوية الحرجة. يُقدَّم التطبيق «كما هو» دون أي ضمانات، ولا يتحمل المطوّر مسؤولية أي ضرر ناتج عن جرعة فائتة أو معلومة مُدخلة بشكل خاطئ.</p>
+    <summary data-en="📜 Terms of use">📜 شروط الاستخدام</summary>
+    <p data-en="By using Dawaya you agree it is a reminder and organization tool only, and following your doctor and pharmacist instructions is your responsibility. Notifications may be delayed or missed due to battery settings or the operating system, so do not rely on the app alone for critical medication. The app is provided as-is without warranties, and the developer is not liable for harm from a missed dose or incorrectly entered information.">باستخدامك دوايا أنت توافق على أن التطبيق أداة تذكير وتنظيم فقط، وأن مسؤولية الالتزام بتعليمات الطبيب والصيدلي تقع عليك. التنبيهات قد تتأخر أو لا تصل بسبب إعدادات البطارية أو نظام التشغيل، فلا تعتمد على التطبيق وحده في الأدوية الحرجة. يُقدَّم التطبيق «كما هو» دون أي ضمانات، ولا يتحمل المطوّر مسؤولية أي ضرر ناتج عن جرعة فائتة أو معلومة مُدخلة بشكل خاطئ.</p>
   </details>
   <details>
-    <summary>© حقوق الملكية</summary>
-    <p>© 2026 أحمد غيضان. جميع الحقوق محفوظة. اسم «دوايا» وشعاره وتصميم التطبيق ملك لصاحبه، ولا يجوز إعادة نشر التطبيق أو بيعه أو تعديله وتوزيعه دون إذن كتابي. الكود المصدري متاح على <a href="https://github.com/Ghidan1/dawaya">GitHub</a> للاطلاع.</p>
+    <summary data-en="© Copyright">© حقوق الملكية</summary>
+    <p data-en-html="© 2026 Ahmed Ghidan. All rights reserved. The name Dawaya, its logo and design belong to its owner; republishing, selling, or modifying and distributing the app without written permission is not allowed. Source code is available on <a href=&quot;https://github.com/Ghidan1/dawaya&quot;>GitHub</a> to view.">© 2026 أحمد غيضان. جميع الحقوق محفوظة. اسم «دوايا» وشعاره وتصميم التطبيق ملك لصاحبه، ولا يجوز إعادة نشر التطبيق أو بيعه أو تعديله وتوزيعه دون إذن كتابي. الكود المصدري متاح على <a href="https://github.com/Ghidan1/dawaya">GitHub</a> للاطلاع.</p>
   </details>
 </main>
-<footer>دوايا — صُنع بحب في مصر 🇪🇬 · <a href="https://github.com/Ghidan1/dawaya/releases">كل الإصدارات</a></footer>
+<footer><span data-en="Dawaya — made with love in Egypt 🇪🇬">دوايا — صُنع بحب في مصر 🇪🇬</span> · <a href="https://github.com/Ghidan1/dawaya/releases" data-en="All releases">كل الإصدارات</a></footer>
 <script>
   const track = document.getElementById('track');
   const cards = [...track.children];
@@ -148,15 +154,19 @@
     cards.forEach((c, i) => c.classList.toggle('active', i === idx));
     dots.forEach((d, i) => d.classList.toggle('on', i === idx));
   }
-  let carouselVisible = true;
-  new IntersectionObserver(es => {
-    carouselVisible = es[0].isIntersecting;
-  }, {threshold: 0.35}).observe(track);
+  let touching = false;
+  function carouselOnScreen() {
+    const r = track.getBoundingClientRect();
+    return r.bottom > 80 && r.top < window.innerHeight - 80;
+  }
   function restart() {
     clearInterval(timer);
-    // Auto-advance only while the carousel is on screen, so reading
-    // the footer/copyright below never gets yanked back up.
-    timer = setInterval(() => { if (carouselVisible) go(idx + 1); }, 3500);
+    // Auto-advance only while the carousel is on screen and not being
+    // touched, so reading below never gets yanked back up, and manual
+    // swiping always hands control back to auto-play afterwards.
+    timer = setInterval(() => {
+      if (!touching && carouselOnScreen()) go(idx + 1);
+    }, 3500);
   }
   document.querySelector('.nav.next').onclick = () => { go(idx + 1); restart(); };
   document.querySelector('.nav.prev').onclick = () => { go(idx - 1); restart(); };
@@ -173,8 +183,41 @@
       idx = best; paint();
     }, 90);
   }, {passive: true});
-  track.addEventListener('pointerdown', () => clearInterval(timer));
-  track.addEventListener('pointerup', restart);
+  track.addEventListener('pointerdown', () => { touching = true; });
+  const release = () => { touching = false; restart(); };
+  track.addEventListener('pointerup', release);
+  track.addEventListener('pointercancel', release);
+  track.addEventListener('touchend', release, {passive: true});
+
+  // Accordion: opening one section closes the others.
+  document.querySelectorAll('details').forEach(d => {
+    d.addEventListener('toggle', () => {
+      if (d.open) document.querySelectorAll('details[open]').forEach(o => {
+        if (o !== d) o.open = false;
+      });
+    });
+  });
+
+  // Language toggle: Arabic <-> English, flips direction too.
+  const langBtn = document.getElementById('langBtn');
+  let english = false;
+  document.querySelectorAll('[data-en],[data-en-html]').forEach(el => {
+    el.dataset.arHtml = el.innerHTML;
+  });
+  langBtn.onclick = () => {
+    english = !english;
+    document.documentElement.lang = english ? 'en' : 'ar';
+    document.documentElement.dir = english ? 'ltr' : 'rtl';
+    document.title = english ? 'Dawaya — simple, light medication tracker'
+                             : 'دوايا — متابع أدوية بسيط وخفيف';
+    langBtn.textContent = english ? '🌐 العربية' : '🌐 English';
+    document.querySelectorAll('[data-en],[data-en-html]').forEach(el => {
+      if (!english) { el.innerHTML = el.dataset.arHtml; return; }
+      if (el.dataset.enHtml) el.innerHTML = el.dataset.enHtml;
+      else el.textContent = el.dataset.en;
+    });
+    restart();
+  };
   paint(); restart();
 </script>
 </body>
