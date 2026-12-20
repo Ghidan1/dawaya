@@ -12,8 +12,8 @@ android {
         applicationId = "com.ahmed.dawaya"
         minSdk = 29
         targetSdk = 34
-        versionCode = 26
-        versionName = "1.4.6"
+        versionCode = 27
+        versionName = "1.4.7"
     }
     // Fixed signing key (from CI secrets) so updates install over old versions.
     signingConfigs {

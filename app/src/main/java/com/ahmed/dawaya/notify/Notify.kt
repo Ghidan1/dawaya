@@ -312,7 +312,7 @@ class FriendlyReminderReceiver : BroadcastReceiver() {
         if (!prefs.friendlyReminder) return
         scheduleFriendlyReminder(ctx)
         val hour = java.time.LocalTime.now().hour
-        if (hour < 8 || hour >= 23) return   // quiet at night
+        if (hour < 8) return   // quiet overnight; 23:00 reminder is allowed
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -367,7 +367,7 @@ class FriendlyReminderReceiver : BroadcastReceiver() {
     }
 }
 
-/** Fixed friendly-reminder times chosen by Ahmed: 10:00, 16:00, 22:00. */
+/** Fixed friendly-reminder times chosen by Ahmed: 11:00, 17:00, 23:00. */
 fun scheduleFriendlyReminder(ctx: Context) {
     val am = ctx.getSystemService(AlarmManager::class.java) ?: return
     val pi = PendingIntent.getBroadcast(ctx, 5150,
@@ -376,10 +376,10 @@ fun scheduleFriendlyReminder(ctx: Context) {
     if (!Prefs(ctx).friendlyReminder) { am.cancel(pi); return }
     val zone = ZoneId.systemDefault()
     val now = java.time.ZonedDateTime.now(zone)
-    val hours = listOf(10, 16, 22)
+    val hours = listOf(11, 17, 23)
     var next = hours.map { now.toLocalDate().atTime(it, 0).atZone(zone) }
         .firstOrNull { it.isAfter(now.plusMinutes(1)) }
-    if (next == null) next = now.toLocalDate().plusDays(1).atTime(10, 0).atZone(zone)
+    if (next == null) next = now.toLocalDate().plusDays(1).atTime(11, 0).atZone(zone)
     val triggerAt = next.toInstant().toEpochMilli()
     try {
         am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)

@@ -1239,7 +1239,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             }
         }
         var friendly by remember { mutableStateOf(prefs.friendlyReminder) }
-        SettingSwitch(if (ar) "تذكير لطيف 10ص · 4ع · 10م 💊" else "Friendly reminder 10am · 4pm · 10pm 💊", friendly) {
+        SettingSwitch(if (ar) "تذكير لطيف 11ص · 5ع · 11م 💊" else "Friendly reminder 11am · 5pm · 11pm 💊", friendly) {
             friendly = it; prefs.friendlyReminder = it
             scheduleFriendlyReminder(ctx)
         }
