@@ -1248,7 +1248,49 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             else "Allow auto-start, set battery to unrestricted, and allow exact alarms, or the system may delay reminders.",
             color = Color.Gray)
         Spacer(Modifier.height(10.dp))
-        // Segmented pair with a | divider (Ahmed's design).
+        @Composable
+        fun SegPair(leftIcon: String, leftLabel: String, onLeft: () -> Unit,
+                    rightIcon: String, rightLabel: String, onRight: () -> Unit) {
+            Card(shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+                modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { onLeft() }.padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(leftIcon, fontSize = 22.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(leftLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            color = LocalTheme.current.primary)
+                    }
+                    Box(Modifier.width(1.5.dp).fillMaxHeight(0.65f)
+                        .background(LocalTheme.current.primary.copy(alpha = 0.35f)))
+                    Column(Modifier.weight(1f).clickable { onRight() }.padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(rightIcon, fontSize = 22.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(rightLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            color = LocalTheme.current.primary)
+                    }
+                }
+            }
+        }
+        SegPair("⚙️", if (ar) "إعدادات النظام" else "System settings", {
+                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + ctx.packageName)))
+            }, "⏰", if (ar) "التنبيهات الدقيقة" else "Exact alarms", {
+                try {
+                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:" + ctx.packageName)))
+                } catch (e: Exception) {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + ctx.packageName)))
+                }
+            })
+        Spacer(Modifier.height(22.dp))
+        Text(if (ar) "النسخ الاحتياطي" else "Backup", fontWeight = FontWeight.Bold,
+            color = LocalTheme.current.primary)
+        Spacer(Modifier.height(8.dp))
         Card(shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
             modifier = Modifier.fillMaxWidth()) {
@@ -1278,6 +1320,26 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                 }
             }
         }
+        Spacer(Modifier.height(18.dp))
+        var autoUpd by remember { mutableStateOf(prefs.autoUpdate) }
+        SettingSwitch(if (ar) "التحديث التلقائي" else "Auto-update", autoUpd) {
+            autoUpd = it; prefs.autoUpdate = it
+        }
+        Spacer(Modifier.height(8.dp))
+        SegPair("🌐", if (ar) "صفحة التطبيق" else "App page", {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://ghidan1.github.io/dawaya/")))
+            }, "🔄", if (ar) "تحقق من تحديث" else "Check update", {
+                message = if (ar) "بنبص على تحديث…" else "Checking…"
+                scope.launch {
+                    val rel = Update.check(ctx, force = true)
+                    message = when {
+                        rel == null -> if (ar) "انت على أحدث نسخة ✓" else "You're up to date ✓"
+                        else -> if (ar) "في تحديث ${rel.version}، اقفل وافتح التطبيق هيظهرلك"
+                                else "Update ${rel.version} available; reopen the app"
+                    }
+                }
+            })
         message?.let {
             Spacer(Modifier.height(12.dp))
             Text(it, color = LocalTheme.current.primary, fontWeight = FontWeight.Bold)
