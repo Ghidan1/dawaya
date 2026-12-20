@@ -233,7 +233,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { Notify.rescheduleAll(context); scheduleDailyUpdateCheck(context) } finally { pending.finish() }
+            try { Notify.rescheduleAll(context); scheduleDailyUpdateCheck(context); scheduleFriendlyReminder(context) } finally { pending.finish() }
         }
     }
 }
@@ -279,4 +279,76 @@ object DoseActions {
         Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)
         Notify.rescheduleAll(ctx)
     }
+}
+
+/** Friendly colloquial reminder every 6 hours (Ahmed's request). */
+class FriendlyReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent?) {
+        val prefs = Prefs(ctx)
+        if (!prefs.friendlyReminder) return
+        val hour = java.time.LocalTime.now().hour
+        if (hour < 8 || hour >= 23) return   // quiet at night
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val dao = DawayaDb.get(ctx).dao()
+                val meds = dao.allMeds().map { it.toItem() }
+                val logs = dao.allLogs().map { it.toItem() }
+                val zone = ZoneId.systemDefault()
+                val today = java.time.LocalDate.now(zone)
+                val doses = com.ahmed.dawaya.core.doseInstances(meds, logs, today, today, zone)
+                val remaining = doses.count { !it.taken && !it.skipped }
+                val ar = prefs.lang == "ar"
+                val phrasesAr = listOf(
+                    "صحتك أمانة يا بطل، متنساش دواك 💊",
+                    "جرعة صغيرة النهاردة، راحة كبيرة بكرة 🌿",
+                    "دواك بيحبك ومستنيك في ميعاده ❤️",
+                    "خطوة صغيرة لصحتك، خد جرعتك وارتاح 😊",
+                    "إحنا معاك، فاكر دواك النهاردة؟ 💪",
+                    "صحتك تستاهل دقيقة من وقتك 🌸")
+                val phrasesEn = listOf(
+                    "Your health matters — don't forget your meds 💊",
+                    "A small dose today, a better tomorrow 🌿",
+                    "Your medicine is waiting for you ❤️",
+                    "One small step for your health 😊")
+                val idx = ((System.currentTimeMillis() / (6 * 3600_000L)) %
+                    (if (ar) phrasesAr.size else phrasesEn.size)).toInt()
+                val body = when {
+                    remaining > 0 && ar -> "${phrasesAr[idx]} لسه عندك $remaining جرعة النهاردة."
+                    remaining > 0 -> "${phrasesEn[idx]} $remaining dose(s) left today."
+                    ar -> "برافو، خلصت جرعات النهاردة كلها 🎉 ارتاح بقى."
+                    else -> "All done for today 🎉 Rest well."
+                }
+                val nm = ctx.getSystemService(NotificationManager::class.java)
+                val channel = "dawaya_friendly"
+                if (nm.getNotificationChannel(channel) == null) {
+                    nm.createNotificationChannel(NotificationChannel(
+                        channel, "دوايا — تذكير لطيف", NotificationManager.IMPORTANCE_DEFAULT))
+                }
+                val open = PendingIntent.getActivity(ctx, 5151,
+                    Intent(ctx, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                val notif = NotificationCompat.Builder(ctx, channel)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(if (ar) "دوايا بيطمن عليك 💊" else "Dawaya checking in 💊")
+                    .setContentText(body)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    .setAutoCancel(true).setContentIntent(open).build()
+                try { NotificationManagerCompat.from(ctx).notify(5151, notif) }
+                catch (e: SecurityException) { }
+            } finally { pending.finish() }
+        }
+    }
+}
+
+fun scheduleFriendlyReminder(ctx: Context) {
+    val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+    val pi = PendingIntent.getBroadcast(ctx, 5150,
+        Intent(ctx, FriendlyReminderReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    am.setInexactRepeating(
+        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+        android.os.SystemClock.elapsedRealtime() + 6 * 3600_000L,
+        6 * 3600_000L, pi)
 }

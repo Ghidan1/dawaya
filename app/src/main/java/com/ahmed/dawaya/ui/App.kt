@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import com.ahmed.dawaya.notify.DoseActions
 import com.ahmed.dawaya.notify.Notify
 import com.ahmed.dawaya.notify.Update
 import com.ahmed.dawaya.notify.scheduleDailyUpdateCheck
+import com.ahmed.dawaya.notify.scheduleFriendlyReminder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -146,6 +148,7 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
     var updateRelease by remember { mutableStateOf<Update.Release?>(null) }
     LaunchedEffect(Unit) {
         scheduleDailyUpdateCheck(ctx)
+        scheduleFriendlyReminder(ctx)
         if (Prefs(ctx).autoUpdate) updateRelease = Update.check(ctx, force = true)
     }
     var downloading by remember { mutableStateOf<Int?>(null) }
@@ -423,47 +426,126 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
     val today = LocalDate.now(zone)
     val week = doseInstances(meds, logs, today.minusDays(6), today, zone)
     val adh = adherence(week, now)
+    val dueWeek = week.filter { it.effectiveAt <= now }
+    val takenWeek = dueWeek.count { it.taken }
+    // Streak: consecutive days (ending today/yesterday) with all due doses taken.
+    var streak = 0
+    for (offset in 0..30) {
+        val date = today.minusDays(offset.toLong())
+        val due = doseInstances(meds, logs, date, date, zone).filter { it.effectiveAt <= now }
+        if (due.isEmpty()) { if (offset == 0) continue else break }
+        if (due.all { it.taken }) streak++ else break
+    }
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text(if (ar) "سجل الالتزام" else "Adherence log", fontSize = 26.sp,
             fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
         Text(if (ar) "آخر 7 أيام" else "Last 7 days", color = Color.Gray)
         Spacer(Modifier.height(14.dp))
+        // Hero card: ring + encouragement + streak
         Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
-            shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (ar) "نسبة التزامك" else "Your adherence")
-                    Text(if (adh == null) "—" else "${(adh * 100).toInt()}%",
-                        fontSize = 26.sp, fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
-                }
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(progress = { (adh ?: 0.0).toFloat() },
-                    modifier = Modifier.fillMaxWidth().height(10.dp), color = LocalTheme.current.primary)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        // Last 7 days, oldest first: taken/total per day.
-        for (offset in 6 downTo 0) {
-            val date = today.minusDays(offset.toLong())
-            val dayDoses = doseInstances(meds, logs, date, date, zone)
-            val due = dayDoses.filter { it.effectiveAt <= now }
-            val takenCount = due.count { it.taken }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+            shape = RoundedCornerShape(22.dp)) {
+            Row(Modifier.fillMaxWidth().padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(date.format(DateTimeFormatter.ofPattern("EEEE d/M",
-                    if (ar) Locale("ar") else Locale.ENGLISH)))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    due.forEach { d ->
-                        Box(Modifier.size(26.dp).background(
-                            if (d.taken) LocalTheme.current.primary else Color(0xFFF3C1C1), CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            Text(if (d.taken) "✓" else "✕", color = Color.White, fontSize = 14.sp)
+                Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                    val ringColor = LocalTheme.current.primary
+                    val trackColor = ringColor.copy(alpha = 0.18f)
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawArc(trackColor, -90f, 360f, false,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(26f))
+                        drawArc(ringColor, -90f, ((adh ?: 0.0) * 360).toFloat(), false,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                26f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                    }
+                    Text(if (adh == null) "—" else "${(adh * 100).toInt()}%",
+                        fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                        color = LocalTheme.current.primary)
+                }
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(when {
+                        adh == null -> if (ar) "لسه بنبدأ 🌱" else "Just getting started 🌱"
+                        adh >= 0.9 -> if (ar) "برافو عليك! 🎉" else "Great job! 🎉"
+                        adh >= 0.7 -> if (ar) "قربت تكملها 💪" else "Almost there 💪"
+                        else -> if (ar) "خطوة خطوة وهتظبط 🌿" else "One step at a time 🌿"
+                    }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (ar) "أخدت $takenWeek من ${dueWeek.size} جرعة الأسبوع ده"
+                         else "$takenWeek of ${dueWeek.size} doses taken this week",
+                        color = Color.Gray)
+                    if (streak > 0) {
+                        Spacer(Modifier.height(10.dp))
+                        Box(Modifier.background(Color.White.copy(alpha = 0.75f),
+                                RoundedCornerShape(999.dp))
+                            .padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            Text(if (ar) "🔥 سلسلة $streak يوم" else "🔥 $streak-day streak",
+                                fontWeight = FontWeight.Bold,
+                                color = LocalTheme.current.primary)
                         }
                     }
-                    if (due.isEmpty()) Text("—", color = Color.Gray)
                 }
-                Text(if (due.isEmpty()) "" else "$takenCount/${due.size}", color = Color.Gray)
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(if (ar) "الأسبوع ده" else "This week", fontSize = 19.sp,
+            fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+        Spacer(Modifier.height(12.dp))
+        // 7-day bars
+        Row(Modifier.fillMaxWidth().height(170.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom) {
+            for (offset in 6 downTo 0) {
+                val date = today.minusDays(offset.toLong())
+                val due = doseInstances(meds, logs, date, date, zone)
+                    .filter { it.effectiveAt <= now }
+                val pct = if (due.isEmpty()) null
+                          else due.count { it.taken }.toDouble() / due.size
+                val barColor = when {
+                    pct == null -> Color(0xFFE3DDD5)
+                    pct >= 0.999 -> Color(0xFF2E8B6E)
+                    pct >= 0.7 -> LocalTheme.current.bright
+                    else -> Color(0xFFD32F2F)
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom) {
+                    Text(if (pct == null) "—" else "${(pct * 100).toInt()}%",
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.fillMaxWidth()
+                        .height((14 + (pct ?: 0.0) * 96).dp)
+                        .background(barColor, RoundedCornerShape(10.dp)))
+                    Spacer(Modifier.height(6.dp))
+                    Text(date.format(DateTimeFormatter.ofPattern("EEE",
+                        if (ar) Locale("ar") else Locale.ENGLISH)),
+                        fontSize = 13.sp, color = Color.Gray, maxLines = 1)
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(if (ar) "حسب الدوا" else "By medication", fontSize = 19.sp,
+            fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+        Spacer(Modifier.height(10.dp))
+        meds.forEach { med ->
+            val due = dueWeek.filter { it.med.id == med.id }
+            val pct = if (due.isEmpty()) null
+                      else due.count { it.taken }.toDouble() / due.size
+            val barColor = when {
+                pct == null -> Color(0xFFE3DDD5)
+                pct >= 0.999 -> Color(0xFF2E8B6E)
+                pct >= 0.7 -> LocalTheme.current.bright
+                else -> Color(0xFFD32F2F)
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(med.name, Modifier.width(110.dp), maxLines = 1)
+                Box(Modifier.weight(1f).height(14.dp)
+                    .background(Color(0xFFEEE8E1), RoundedCornerShape(999.dp))) {
+                    if (pct != null && pct > 0)
+                        Box(Modifier.fillMaxWidth(pct.toFloat()).height(14.dp)
+                            .background(barColor, RoundedCornerShape(999.dp)))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(if (pct == null) "—" else "${(pct * 100).toInt()}%",
+                    fontWeight = FontWeight.Bold, color = barColor)
             }
         }
         val warnings = meds.filter { stockWarning(it) }
@@ -884,6 +966,11 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         SettingSwitch(if (ar) "إعادة التنبيه لو مردتش بعد 30 دقيقة"
                       else "Repeat if no response after 30 min", repeat) {
             repeat = it; prefs.repeatReminder = it
+        }
+        var friendly by remember { mutableStateOf(prefs.friendlyReminder) }
+        SettingSwitch(if (ar) "تذكير لطيف كل 6 ساعات 💊" else "Friendly reminder every 6 hours 💊", friendly) {
+            friendly = it; prefs.friendlyReminder = it
+            if (it) scheduleFriendlyReminder(ctx)
         }
         Spacer(Modifier.height(18.dp))
         Text(if (ar) "عشان التنبيهات توصل في ميعادها على موبايلك:"
