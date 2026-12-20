@@ -148,6 +148,25 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
         scheduleDailyUpdateCheck(ctx)
         if (Prefs(ctx).autoUpdate) updateRelease = Update.check(ctx, force = true)
     }
+    var downloading by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    if (downloading != null) {
+        AlertDialog(onDismissRequest = { },
+            title = { Text(if (ar) "بينزّل التحديث… ⬇" else "Downloading update… ⬇") },
+            text = {
+                Column {
+                    LinearProgressIndicator(
+                        progress = { (downloading ?: 0) / 100f },
+                        modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
+                    Text("${downloading ?: 0}%", fontWeight = FontWeight.Bold,
+                        color = LocalTheme.current.primary)
+                    Text(if (ar) "استنى ثواني، وبعدها هيفتح التثبيت على طول"
+                         else "A few seconds, then the installer opens", color = Color.Gray)
+                }
+            },
+            confirmButton = { })
+    }
     updateRelease?.let { rel ->
         AlertDialog(onDismissRequest = { updateRelease = null },
             title = { Text(if (ar) "في تحديث جديد 🎉" else "Update available 🎉") },
@@ -155,8 +174,14 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
                            else "Dawaya ${rel.version} is ready. Install it over your current version; your data stays.") },
             confirmButton = {
                 TextButton(onClick = {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
                     updateRelease = null
+                    downloading = 0
+                    scope.launch {
+                        val ok = Update.downloadAndInstall(ctx, rel) { downloading = it }
+                        downloading = null
+                        if (!ok) ctx.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
+                    }
                 }) { Text(if (ar) "نزّل التحديث" else "Download update") }
             },
             dismissButton = {
@@ -885,8 +910,13 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                                            else "Version ${rel.version} available, downloading…"
                             else -> if (ar) "نسختك هي الأحدث ✓" else "You're on the latest version ✓"
                         }
-                        if (rel != null) ctx.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
+                        if (rel != null) {
+                            val ok = Update.downloadAndInstall(ctx, rel) { pct ->
+                                message = if (ar) "بينزّل التحديث… $pct%" else "Downloading… $pct%"
+                            }
+                            if (!ok) ctx.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
+                        }
                     }
                 }) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),

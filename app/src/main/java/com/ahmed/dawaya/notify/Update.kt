@@ -18,10 +18,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
+import androidx.core.content.FileProvider
 
 /** Auto-update: checks GitHub releases only. No personal or medical data is sent. */
 object Update {
-    const val CURRENT_VERSION = "1.1.5"
+    const val CURRENT_VERSION = "1.1.6"
     private const val API = "https://api.github.com/repos/Ghidan1/dawaya/releases/latest"
     const val DOWNLOAD_URL = "https://github.com/Ghidan1/dawaya/releases/latest/download/Dawaya.apk"
     private const val CHANNEL = "dawaya_updates"
@@ -60,6 +62,37 @@ object Update {
             notify(ctx, release); prefs.notifiedUpdate = release.version
         }
         return release
+    }
+
+    /** Download the APK inside the app (with progress), then open the installer. */
+    suspend fun downloadAndInstall(ctx: Context, release: Release,
+                                   onProgress: (Int) -> Unit): Boolean {
+        val file = withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+                val out = File(dir, "Dawaya.apk")
+                val conn = URL(release.downloadUrl).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000; conn.readTimeout = 30000
+                conn.instanceFollowRedirects = true
+                val total = conn.contentLengthLong
+                conn.inputStream.use { input ->
+                    out.outputStream().use { output ->
+                        val buf = ByteArray(64 * 1024); var done = 0L; var n: Int
+                        while (input.read(buf).also { n = it } > 0) {
+                            output.write(buf, 0, n); done += n
+                            if (total > 0) onProgress((done * 100 / total).toInt())
+                        }
+                    }
+                }
+                out
+            }.getOrNull()
+        } ?: return false
+        val uri = FileProvider.getUriForFile(ctx, "com.ahmed.dawaya.files", file)
+        val install = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { ctx.startActivity(install); true }.getOrDefault(false)
     }
 
     private fun notify(ctx: Context, release: Release) {
