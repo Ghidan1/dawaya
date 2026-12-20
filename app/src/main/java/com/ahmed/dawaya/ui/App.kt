@@ -857,27 +857,47 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         Text(if (ar) "نسختك الحالية ${Update.CURRENT_VERSION}. التحقق بيتصل بـGitHub بس، ومفيش أي بيانات شخصية أو طبية بتتبعت."
              else "Current version ${Update.CURRENT_VERSION}. Checks GitHub only; no personal or medical data is sent.",
             color = Color.Gray, fontSize = 14.sp)
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = {
-            ctx.startActivity(Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://ghidan1.github.io/dawaya/")))
-        }, Modifier.fillMaxWidth()) {
-            Text(if (ar) "🌐 صفحة التطبيق على الويب" else "🌐 App webpage")
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = {
-            scope.launch {
-                val rel = Update.check(ctx, force = true)
-                message = when {
-                    rel != null -> if (ar) "في نسخة جديدة ${rel.version}، دوس تحميل التحديث من الإشعار أو من هنا"
-                                   else "Version ${rel.version} is available"
-                    else -> if (ar) "نسختك هي الأحدث ✓" else "You're on the latest version ✓"
+        Spacer(Modifier.height(10.dp))
+        // Small icon buttons side by side instead of full-width buttons.
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card(shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+                modifier = Modifier.weight(1f).clickable {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://ghidan1.github.io/dawaya/")))
+                }) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("🌐", fontSize = 24.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (ar) "صفحة التطبيق" else "Webpage",
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = LocalTheme.current.primary)
                 }
-                if (rel != null) ctx.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
             }
-        }, Modifier.fillMaxWidth()) {
-            Text(if (ar) "التحقق من تحديث دلوقتي" else "Check for updates now")
+            Card(shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+                modifier = Modifier.weight(1f).clickable {
+                    scope.launch {
+                        val rel = Update.check(ctx, force = true)
+                        message = when {
+                            rel != null -> if (ar) "في نسخة جديدة ${rel.version}، جاري التحميل…"
+                                           else "Version ${rel.version} available, downloading…"
+                            else -> if (ar) "نسختك هي الأحدث ✓" else "You're on the latest version ✓"
+                        }
+                        if (rel != null) ctx.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(rel.downloadUrl)))
+                    }
+                }) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("🔄", fontSize = 24.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (ar) "تحقق من تحديث" else "Check update",
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = LocalTheme.current.primary)
+                }
+            }
         }
         Spacer(Modifier.height(22.dp))
         Text(if (ar) "النسخ الاحتياطي" else "Backup", fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
