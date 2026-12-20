@@ -6,6 +6,14 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -194,9 +202,12 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
     }
 
     if (adding || editing != null) {
+        BackHandler { adding = false; editing = null }
         MedEditor(ar, editing, onClose = { adding = false; editing = null })
         return
     }
+    // Back from any tab returns to Today first; only Today exits the app.
+    BackHandler(enabled = tab != 0) { tab = 0 }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -218,11 +229,19 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
         }
     ) { pad ->
         Box(Modifier.padding(pad)) {
-            when (tab) {
-                0 -> TodayScreen(ar, medItems, logItems, now, onAdd = { adding = true })
-                1 -> MedsScreen(ar, medItems, onEdit = { editing = it }, onAdd = { adding = true })
-                2 -> LogScreen(ar, medItems, logItems, now)
-                else -> SettingsScreen(ar, onLang, dark, onDark, medItems, logItems, themeId, onTheme)
+            AnimatedContent(targetState = tab, label = "tab",
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(320)) { w -> dir * w / 6 } + fadeIn(tween(320)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(320)) { w -> -dir * w / 6 } + fadeOut(tween(220)))
+                }) { t ->
+                when (t) {
+                    0 -> TodayScreen(ar, medItems, logItems, now, onAdd = { adding = true })
+                    1 -> MedsScreen(ar, medItems, onEdit = { editing = it }, onAdd = { adding = true })
+                    2 -> LogScreen(ar, medItems, logItems, now)
+                    else -> SettingsScreen(ar, onLang, dark, onDark, medItems, logItems, themeId, onTheme)
+                }
             }
         }
     }
