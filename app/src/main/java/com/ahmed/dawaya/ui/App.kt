@@ -163,6 +163,47 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
     }
     var downloading by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
+    // Low-stock top-up question on open (once per session per med).
+    var stockDismissed by remember { mutableStateOf(setOf<Long>()) }
+    val lowMed = medItems.firstOrNull {
+        !it.paused && (it.stockRemaining ?: 99.0) <= 3.0 && it.id !in stockDismissed }
+    if (lowMed != null && editing == null && !adding) {
+        var addText by remember(lowMed.id) { mutableStateOf("30") }
+        AlertDialog(onDismissRequest = { stockDismissed = stockDismissed + lowMed.id },
+            title = { Text(if (ar) "📦 مخزون ${lowMed.name} قرب يخلص"
+                            else "📦 ${lowMed.name} is running low") },
+            text = {
+                Column {
+                    Text(if (ar) "فاضل ${formatAmount(lowMed.stockRemaining ?: 0.0)} بس. جبت منه تاني؟ نزود المخزون؟"
+                         else "Only ${formatAmount(lowMed.stockRemaining ?: 0.0)} left. Got more? Top up the stock?")
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("10", "20", "30").forEach { q ->
+                            FilterChip(selected = addText == q, onClick = { addText = q },
+                                colors = chipColors(), label = { Text("+$q") })
+                        }
+                        OutlinedTextField(addText, { addText = it.filter { c -> c.isDigit() } },
+                            Modifier.width(90.dp), singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val add = addText.toDoubleOrNull() ?: 0.0
+                    if (add > 0) scope.launch(Dispatchers.IO) {
+                        dao.updateMed(MedicationEntity.of(lowMed.copy(
+                            stockRemaining = (lowMed.stockRemaining ?: 0.0) + add)))
+                    }
+                    stockDismissed = stockDismissed + lowMed.id
+                }) { Text(if (ar) "أيوه، زوّد" else "Yes, top up") }
+            },
+            dismissButton = {
+                TextButton(onClick = { stockDismissed = stockDismissed + lowMed.id }) {
+                    Text(if (ar) "لسه، فكرني بعدين" else "Not yet, remind me later") }
+            })
+    }
     if (downloading != null) {
         AlertDialog(onDismissRequest = { },
             title = { Text(if (ar) "بينزّل التحديث… ⬇" else "Downloading update… ⬇") },
@@ -608,6 +649,7 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
     var paused by remember { mutableStateOf(existing?.paused ?: false) }
     var pickingTimeFor by remember { mutableStateOf<Int?>(null) } // index, -1 = interval start, -2 = add
     var confirmDelete by remember { mutableStateOf(false) }
+    var openSection by remember { mutableStateOf(if (existing == null) "med" else "") }
 
     if (pickingTimeFor != null) {
         val initial = when (pickingTimeFor) {
@@ -683,7 +725,9 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
             }
         }
 
-        SectionCard(if (ar) "💊 الدوا" else "💊 Medication") {
+        SectionCard("💊", if (ar) "الدوا" else "Medication",
+            name.ifBlank { if (ar) "لسه مفيش اسم" else "No name yet" } + " · " + formLabel(form, ar),
+            openSection == "med", { openSection = if (openSection == "med") "" else "med" }) {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
             placeholder = { Text(if (ar) "مثال: دوا الضغط" else "e.g. Blood pressure med") },
             singleLine = true, shape = RoundedCornerShape(14.dp))
@@ -704,7 +748,10 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         }
 
         }
-        SectionCard(if (ar) "⏰ المواعيد" else "⏰ Schedule") {
+        SectionCard("⏰", if (ar) "المواعيد" else "Schedule",
+            if (scheduleType == ScheduleType.TIMES) times.joinToString(" · ") { minuteText(it, ar) }
+            else if (ar) "كل $intervalHours ساعات" else "Every ${intervalHours}h",
+            openSection == "time", { openSection = if (openSection == "time") "" else "time" }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = scheduleType == ScheduleType.TIMES,
                 onClick = { scheduleType = ScheduleType.TIMES }, colors = chipColors(),
@@ -775,7 +822,9 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         }
 
         }
-        SectionCard(if (ar) "📌 الشرط" else "📌 Condition") {
+        SectionCard("📌", if (ar) "الشرط" else "Condition",
+            if (food == FoodRelation.NONE) (if (ar) "من غير شرط" else "No condition") else foodLabel(food, ar),
+            openSection == "cond", { openSection = if (openSection == "cond") "" else "cond" }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(FoodRelation.BEFORE_FOOD, FoodRelation.AFTER_FOOD,
                    FoodRelation.BEDTIME, FoodRelation.NONE).forEach { f ->
@@ -786,7 +835,10 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         }
 
         }
-        SectionCard(if (ar) "📅 مدة العلاج" else "📅 Duration") {
+        SectionCard("📅", if (ar) "مدة العلاج" else "Duration",
+            if (courseText.isBlank()) (if (ar) "مستمر" else "Continuous")
+            else (if (ar) "كورس $courseText يوم" else "$courseText-day course"),
+            openSection == "dur", { openSection = if (openSection == "dur") "" else "dur" }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = courseText.isEmpty(), onClick = { courseText = "" }, colors = chipColors(),
                 label = { Text(if (ar) "مستمر" else "Continuous") })
@@ -800,11 +852,10 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         }
 
         }
-        var showOptional by remember { mutableStateOf(stockText.isNotBlank() || note.isNotBlank()) }
-        SectionCard(if (ar) "📦 المخزون والملحوظة (اختياري)" else "📦 Stock & note (optional)") {
-            TextButton(onClick = { showOptional = !showOptional }) {
-                Text(if (showOptional) (if (ar) "إخفاء" else "Hide") else (if (ar) "إظهار" else "Show")) }
-            if (showOptional) {
+        SectionCard("📦", if (ar) "المخزون والملحوظة" else "Stock & note",
+            if (stockText.isBlank()) (if (ar) "اختياري" else "Optional")
+            else (if (ar) "المخزون $stockText" else "Stock $stockText"),
+            openSection == "opt", { openSection = if (openSection == "opt") "" else "opt" }) {
             Text(if (ar) "الأقراص اللي عندك" else "Stock on hand", fontWeight = FontWeight.Bold)
         OutlinedTextField(stockText, { stockText = it }, Modifier.fillMaxWidth(),
             singleLine = true, shape = RoundedCornerShape(14.dp),
@@ -816,7 +867,6 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
         OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp))
 
-            }
         }
         if (existing != null) {
             Row(Modifier.fillMaxWidth().padding(top = 14.dp),
@@ -867,14 +917,29 @@ private fun chipColors() = FilterChipDefaults.filterChipColors(
     selectedContainerColor = LocalTheme.current.soft, selectedLabelColor = LocalTheme.current.primary)
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                color = LocalTheme.current.primary)
-            Spacer(Modifier.height(10.dp))
-            content()
+private fun SectionCard(icon: String, title: String, summary: String,
+                        open: Boolean, onToggle: () -> Unit,
+                        content: @Composable () -> Unit) {
+    Card(shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = if (open) androidx.compose.foundation.BorderStroke(1.5.dp, LocalTheme.current.bright) else null) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { onToggle() },
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(46.dp).background(LocalTheme.current.soft, RoundedCornerShape(15.dp)),
+                    contentAlignment = Alignment.Center) { Text(icon, fontSize = 22.sp) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(summary, color = Color.Gray, fontSize = 14.sp, maxLines = 1)
+                }
+                Text(if (open) "−" else "+", fontSize = 26.sp,
+                    color = LocalTheme.current.bright, fontWeight = FontWeight.Bold)
+            }
+            androidx.compose.animation.AnimatedVisibility(open) {
+                Column(Modifier.padding(top = 14.dp)) { content() }
+            }
         }
     }
 }
