@@ -1008,7 +1008,8 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         }
         Spacer(Modifier.height(14.dp))
         if (showReminders) {
-            ModalBottomSheet(onDismissRequest = { showReminders = false }) {
+            ModalBottomSheet(onDismissRequest = { showReminders = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                     .verticalScroll(rememberScrollState())) {
                     Text(if (ar) "🔔 التنبيهات" else "🔔 Reminders", fontSize = 22.sp,
