@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
-/** On-device storage for local Family state (zero network calls, leaves Room DB untouched). */
+/** On-device cache for linked family members (leaves Room DB untouched). */
 object FamilyStore {
     private const val FILE_NAME = "family_members.json"
     private const val TAG = "FamilyStore"
@@ -56,19 +56,27 @@ object FamilyStore {
 
     fun all(ctx: Context): List<FamilyMember> = ensureLoaded(ctx)
 
+    fun get(ctx: Context, pairId: String): FamilyMember? =
+        ensureLoaded(ctx).firstOrNull { it.pairId == pairId }
+
     fun upsert(ctx: Context, member: FamilyMember): List<FamilyMember> = synchronized(lock) {
         val cur = ensureLoaded(ctx)
-        val idx = cur.indexOfFirst { it.memberId == member.memberId }
+        val idx = cur.indexOfFirst { it.pairId == member.pairId }
         val next = if (idx >= 0) cur.toMutableList().apply { this[idx] = member } else cur + member
         writeAtomic(ctx, next)
         state.value = next
         next
     }
 
-    fun remove(ctx: Context, memberId: String): List<FamilyMember> = synchronized(lock) {
-        val next = ensureLoaded(ctx).filterNot { it.memberId == memberId }
+    fun remove(ctx: Context, pairId: String): List<FamilyMember> = synchronized(lock) {
+        val next = ensureLoaded(ctx).filterNot { it.pairId == pairId }
         writeAtomic(ctx, next)
         state.value = next
         next
+    }
+
+    fun clearAll(ctx: Context) = synchronized(lock) {
+        writeAtomic(ctx, emptyList())
+        state.value = emptyList()
     }
 }

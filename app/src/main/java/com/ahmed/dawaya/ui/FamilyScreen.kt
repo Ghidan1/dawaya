@@ -1,5 +1,7 @@
 package com.ahmed.dawaya.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,13 +19,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ahmed.dawaya.core.*
 import com.ahmed.dawaya.data.FamilyStore
+import com.ahmed.dawaya.data.FirebaseFamilySync
 import com.ahmed.dawaya.data.Prefs
+import com.ahmed.dawaya.notify.FamilyNotify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -31,23 +34,39 @@ import java.util.Locale
 @Composable
 internal fun FamilyScreen(
     ar: Boolean,
-    now: Long,
-    transport: FamilySyncTransport = LocalOnlyFamilyTransport
+    meds: List<Medication>,
+    logs: List<DoseLog>,
+    now: Long
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
     val dark = LocalDark.current
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+
+    var enabled by remember { mutableStateOf(prefs.familyEnabled) }
+    var busy by remember { mutableStateOf(false) }
+    var banner by remember { mutableStateOf<String?>(null) }
 
     val members by FamilyStore.flow(ctx).collectAsState()
+    var sharedCount by remember { mutableIntStateOf(prefs.familySharedPairIds.size) }
+    var displayName by remember { mutableStateOf(prefs.familyDisplayName) }
+    var genericLabels by remember { mutableStateOf(prefs.familyGenericLabels) }
     var missedMin by remember { mutableIntStateOf(prefs.familyMissedMinutes) }
+
     var activeCode by remember { mutableStateOf<PairingCode?>(null) }
     var codeClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var showCreateCodeDialog by remember { mutableStateOf(false) }
-    var showEnterCodeDialog by remember { mutableStateOf(false) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var showEnterDialog by remember { mutableStateOf(false) }
     var toUnlink by remember { mutableStateOf<FamilyMember?>(null) }
+    var confirmStopSharing by remember { mutableStateOf(false) }
+    var confirmDisable by remember { mutableStateOf(false) }
+
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            FirebaseFamilySync.startWatchingAll(ctx)
+        }
+    }
 
     LaunchedEffect(activeCode) {
         while (activeCode != null) {
@@ -61,90 +80,152 @@ internal fun FamilyScreen(
         DateTimeFormatter.ofPattern("h:mm a", if (ar) Locale("ar") else Locale.ENGLISH)
     }
 
-    if (showCreateCodeDialog) {
+    // Create short-lived pairing code dialog
+    if (showCreateDialog) {
+        var nameDraft by remember { mutableStateOf(displayName) }
+        var createError by remember { mutableStateOf<String?>(null) }
+        var creating by remember { mutableStateOf(false) }
         val code = activeCode
         val remaining = code?.remainingSeconds(codeClock) ?: 0L
         val mins = remaining / 60
         val secs = remaining % 60
+
         AlertDialog(
-            onDismissRequest = { showCreateCodeDialog = false },
-            title = { Text(if (ar) "كود ربط مؤقت" else "Short-lived pairing code") },
+            onDismissRequest = { if (!creating) showCreateDialog = false },
+            title = { Text(if (ar) "إنشاء كود ربط مؤقت" else "Create short-lived code") },
             text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    if (code != null && !code.isExpired(codeClock)) {
-                        Box(
-                            Modifier
-                                .background(softSurface(), RoundedCornerShape(16.dp))
-                                .padding(horizontal = 24.dp, vertical = 14.dp)
-                        ) {
-                            Text(
-                                code.code,
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (code == null || code.isExpired(codeClock)) {
                         Text(
-                            if (ar) "ينتهي خلال %d:%02d".format(mins, secs)
-                            else "Expires in %d:%02d".format(mins, secs),
+                            if (ar) "اكتب اسمك اللي هيظهر عند فرد العائلة. الكود صالح 10 دقايق ولمرة واحدة."
+                            else "Enter the nickname your family member will see. Code expires in 10 minutes and works once.",
                             color = Color.Gray,
                             fontSize = 14.sp
                         )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = nameDraft,
+                            onValueChange = { nameDraft = it.take(40); createError = null },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            placeholder = { Text(if (ar) "مثال: ماما أو أحمد" else "e.g. Mom or Ahmed") }
+                        )
+                        createError?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                it,
+                                color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
+                                fontSize = 13.sp
+                            )
+                        }
                     } else {
-                        Text(
-                            if (ar) "انتهت صلاحية الكود" else "Code expired",
-                            color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = amberSurface()),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            if (ar) "المزامنة عن بُعد غير متصلة بعد. ده نموذج محلي فقط ولم يتم إرسال أي بيانات للإنترنت."
-                            else "Remote sync is not connected yet. This is a local preview code only — nothing was sent over the internet.",
-                            Modifier.padding(10.dp),
-                            fontSize = 13.sp
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                Modifier
+                                    .background(softSurface(), RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 24.dp, vertical = 14.dp)
+                            ) {
+                                Text(
+                                    code.code,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                if (ar) "ينتهي خلال %d:%02d".format(mins, secs)
+                                else "Expires in %d:%02d".format(mins, secs),
+                                color = Color.Gray,
+                                fontSize = 14.sp
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(onClick = {
+                                val cm = ctx.getSystemService(ClipboardManager::class.java)
+                                cm?.setPrimaryClip(ClipData.newPlainText("Dawaya pairing code", code.code))
+                                banner = if (ar) "اتنسخ الكود ${code.code} ✓" else "Copied code ${code.code} ✓"
+                            }) {
+                                Text(if (ar) "📋 نسخ الكود" else "📋 Copy code")
+                            }
+                        }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val t = System.currentTimeMillis()
-                    codeClock = t
-                    activeCode = generatePairingCode(now = t)
-                }) { Text(if (ar) "كود جديد" else "New code") }
+                if (code == null || code.isExpired(codeClock)) {
+                    TextButton(
+                        enabled = !creating,
+                        onClick = {
+                            val clean = nameDraft.trim()
+                            if (clean.isEmpty()) {
+                                createError = if (ar) "اكتب اسم الأول" else "Please enter a nickname"
+                                return@TextButton
+                            }
+                            creating = true
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    FirebaseFamilySync.createPairingCode(ctx, clean, meds, logs, ar)
+                                }
+                                creating = false
+                                when (res) {
+                                    is FamilySyncResult.Ok -> {
+                                        displayName = clean
+                                        sharedCount = prefs.familySharedPairIds.size
+                                        codeClock = System.currentTimeMillis()
+                                        activeCode = res.value
+                                    }
+                                    is FamilySyncResult.Error -> {
+                                        createError = if (ar) "تعذّر إنشاء الكود، اتأكد من الإنترنت وجرب تاني"
+                                        else "Could not create code — check internet and try again"
+                                    }
+                                    FamilySyncResult.NotEnabled -> {
+                                        createError = if (ar) "ميزة العائلة غير مفعّلة" else "Family is not enabled"
+                                    }
+                                }
+                            }
+                        }
+                    ) { Text(if (creating) (if (ar) "لحظة…" else "Creating…") else (if (ar) "إنشاء" else "Create")) }
+                } else {
+                    TextButton(onClick = { showCreateDialog = false }) {
+                        Text(if (ar) "تمام" else "Done")
+                    }
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateCodeDialog = false }) {
-                    Text(if (ar) "إغلاق" else "Close")
+                if (code == null || code.isExpired(codeClock)) {
+                    TextButton(enabled = !creating, onClick = { showCreateDialog = false }) {
+                        Text(if (ar) "إلغاء" else "Cancel")
+                    }
                 }
             }
         )
     }
 
-    if (showEnterCodeDialog) {
+    // Redeem pairing code dialog
+    if (showEnterDialog) {
         var input by remember { mutableStateOf("") }
         var feedback by remember { mutableStateOf<String?>(null) }
+        var redeeming by remember { mutableStateOf(false) }
+
         AlertDialog(
-            onDismissRequest = { showEnterCodeDialog = false },
+            onDismissRequest = { if (!redeeming) showEnterDialog = false },
             title = { Text(if (ar) "ربط موبايل بكود" else "Link phone with code") },
             text = {
                 Column {
                     Text(
-                        if (ar) "اكتب الكود المكوّن من 6 حروف/أرقام (مثال: K7M-492)."
-                        else "Enter the 6-character code (e.g. K7M-492).",
+                        if (ar) "اكتب الكود المكوّن من 6 حروف/أرقام من موبايل فرد العائلة."
+                        else "Enter the 6-character code shown on your family member's phone.",
                         color = Color.Gray,
                         fontSize = 14.sp
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it; feedback = null },
+                        onValueChange = { input = it.take(10); feedback = null },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
@@ -161,57 +242,73 @@ internal fun FamilyScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val normalized = normalizePairingCode(input)
-                    if (normalized == null) {
-                        feedback = if (ar) "الكود لازم يكون 6 حروف/أرقام صحيحة"
-                        else "Enter a valid 6-character code"
-                    } else {
+                TextButton(
+                    enabled = !redeeming,
+                    onClick = {
+                        val normalized = normalizePairingCode(input)
+                        if (normalized == null) {
+                            feedback = if (ar) "اكتب كود صحيح من 6 حروف/أرقام"
+                            else "Enter a valid 6-character code"
+                            return@TextButton
+                        }
+                        redeeming = true
                         scope.launch {
-                            when (transport.redeemPairingCode(normalized)) {
-                                is FamilySyncResult.NotConnected -> {
-                                    feedback = if (ar)
-                                        "المزامنة عن بُعد غير متصلة بعد — الربط الحقيقي سيتفعّل بعد ربط خدمة المزامنة."
-                                    else
-                                        "Remote sync is not connected yet — real linking will activate once the sync backend is connected."
+                            val res = withContext(Dispatchers.IO) {
+                                FirebaseFamilySync.redeemPairingCode(ctx, normalized)
+                            }
+                            redeeming = false
+                            when (res) {
+                                is FamilySyncResult.Ok -> {
+                                    showEnterDialog = false
+                                    banner = if (ar) "تم ربط ${res.value.name} ✓"
+                                    else "Linked ${res.value.name} ✓"
                                 }
                                 is FamilySyncResult.Error -> {
-                                    feedback = if (ar) "تعذّر الربط حاليًا" else "Could not link right now"
+                                    feedback = when (res.reason) {
+                                        "not_found" -> if (ar) "الكود غير موجود أو منتهي" else "Code not found"
+                                        "expired" -> if (ar) "انتهت صلاحية الكود، اطلب كود جديد" else "Code expired — ask for a new one"
+                                        "already_used" -> if (ar) "الكود ده اتستخدم قبل كده" else "Code was already used"
+                                        "own_code" -> if (ar) "ده كود موبايلك إنت، اكتبه على الموبايل التاني" else "That's your own code — enter it on the other phone"
+                                        else -> if (ar) "تعذّر الربط، اتأكد من الإنترنت وجرب تاني" else "Could not link — check internet and try again"
+                                    }
                                 }
-                                is FamilySyncResult.Ok -> {
-                                    showEnterCodeDialog = false
+                                FamilySyncResult.NotEnabled -> {
+                                    feedback = if (ar) "ميزة العائلة غير مفعّلة" else "Family is not enabled"
                                 }
                             }
                         }
                     }
-                }) { Text(if (ar) "ربط" else "Link") }
+                ) { Text(if (redeeming) (if (ar) "جاري الربط…" else "Linking…") else (if (ar) "ربط" else "Link")) }
             },
             dismissButton = {
-                TextButton(onClick = { showEnterCodeDialog = false }) {
+                TextButton(enabled = !redeeming, onClick = { showEnterDialog = false }) {
                     Text(if (ar) "إلغاء" else "Cancel")
                 }
             }
         )
     }
 
+    // Unlink watched member confirmation
     toUnlink?.let { member ->
         AlertDialog(
             onDismissRequest = { toUnlink = null },
-            title = { Text(if (ar) "حذف ${member.name}؟" else "Remove ${member.name}?") },
+            title = { Text(if (ar) "فك ربط ${member.name}؟" else "Unlink ${member.name}?") },
             text = {
                 Text(
-                    if (ar) "هيتشال من شاشة العائلة على موبايلك."
-                    else "They will be removed from your Family screen."
+                    if (ar) "هيتم مسح الربط والبيانات المتزامنة فورًا وتوقف تنبيهات الجرعات الفائتة."
+                    else "This deletes the remote link immediately and stops missed-dose alerts."
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val id = member.memberId
+                    val pairId = member.pairId
                     toUnlink = null
-                    scope.launch(Dispatchers.IO) { FamilyStore.remove(ctx, id) }
+                    scope.launch(Dispatchers.IO) {
+                        FirebaseFamilySync.unlinkWatchedMember(ctx, pairId)
+                    }
                 }) {
                     Text(
-                        if (ar) "حذف" else "Remove",
+                        if (ar) "فك الربط" else "Unlink",
                         color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
                         fontWeight = FontWeight.Bold
                     )
@@ -219,6 +316,81 @@ internal fun FamilyScreen(
             },
             dismissButton = {
                 TextButton(onClick = { toUnlink = null }) {
+                    Text(if (ar) "إلغاء" else "Cancel")
+                }
+            }
+        )
+    }
+
+    // Stop sharing confirmation
+    if (confirmStopSharing) {
+        AlertDialog(
+            onDismissRequest = { confirmStopSharing = false },
+            title = { Text(if (ar) "إيقاف مشاركة حالتك؟" else "Stop sharing your status?") },
+            text = {
+                Text(
+                    if (ar) "هيتم مسح بيانات اليوم المتزامنة وفصل كل الموبايلات اللي بتتابعك فورًا."
+                    else "Synced today data will be deleted and watchers will be unlinked immediately."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStopSharing = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) { FirebaseFamilySync.stopAllSharing(ctx) }
+                        sharedCount = 0
+                        activeCode = null
+                        banner = if (ar) "تم إيقاف المشاركة ومسح البيانات المتزامنة ✓"
+                        else "Sharing stopped and remote data deleted ✓"
+                    }
+                }) {
+                    Text(
+                        if (ar) "إيقاف" else "Stop",
+                        color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStopSharing = false }) {
+                    Text(if (ar) "إلغاء" else "Cancel")
+                }
+            }
+        )
+    }
+
+    // Disable Family completely confirmation
+    if (confirmDisable) {
+        AlertDialog(
+            onDismissRequest = { confirmDisable = false },
+            title = { Text(if (ar) "إيقاف ميزة العائلة؟" else "Turn off Family?") },
+            text = {
+                Text(
+                    if (ar) "هيتم فك كل الروابط ومسح بيانات العائلة المتزامنة، والتطبيق هيرجع أوفلاين 100%."
+                    else "All family links and synced data will be deleted, returning Dawaya to 100% offline mode."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDisable = false
+                    busy = true
+                    scope.launch {
+                        withContext(Dispatchers.IO) { FirebaseFamilySync.disableFamily(ctx) }
+                        enabled = false
+                        sharedCount = 0
+                        activeCode = null
+                        busy = false
+                    }
+                }) {
+                    Text(
+                        if (ar) "إيقاف" else "Turn off",
+                        color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDisable = false }) {
                     Text(if (ar) "إلغاء" else "Cancel")
                 }
             }
@@ -245,34 +417,80 @@ internal fun FamilyScreen(
         )
         Spacer(Modifier.height(14.dp))
 
-        // Clear, honest "Not connected yet" notice
-        if (!transport.isConnected) {
+        if (!enabled) {
+            // Explicit opt-in card: zero Firebase calls until user taps Enable.
             Card(
-                colors = CardDefaults.cardColors(containerColor = amberSurface()),
-                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = softSurface()),
+                shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.padding(14.dp)) {
+                Column(Modifier.padding(18.dp)) {
+                    Text("👨‍👩‍👧", fontSize = 36.sp)
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        if (ar) "المزامنة عن بُعد غير متصلة بعد"
-                        else "Remote sync not connected yet",
+                        if (ar) "ميزة العائلة اختيارية" else "Family sync is optional",
                         fontWeight = FontWeight.Bold,
-                        color = if (dark) Amber else Color(0xFF9A6200),
-                        fontSize = 15.sp
+                        fontSize = 19.sp,
+                        color = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        if (ar) "كل بياناتك ما زالت على موبايلك فقط. ربط موبايلين عن بُعد سيتفعّل بعد اختيار خدمة المزامنة."
-                        else "All data still stays on your phone only. Linking two phones remotely will activate once the sync backend is approved and connected.",
-                        fontSize = 13.sp,
+                        if (ar)
+                            "من غير تفعيلها، دوايا أوفلاين 100% ولا يتصل بأي خدمة. لو فعّلتها:\n" +
+                            "• ربط موبايلين بكود مؤقت (10 دقايق) من غير حساب ولا إيميل ولا رقم موبايل.\n" +
+                            "• بيتبعت بس: الاسم المستعار وحالة جرعات النهاردة (وممكن أسماء عامة زي «الجرعة 1»).\n" +
+                            "• الملاحظات والمخزون والسجل الكامل بيفضلوا على موبايلك بس."
+                        else
+                            "While off, Dawaya stays 100% offline with zero sync calls. If you turn it on:\n" +
+                            "• Link two phones with a 10-minute code — no account, email, or phone number.\n" +
+                            "• Only your nickname and today's minimal dose status sync (generic labels optional).\n" +
+                            "• Notes, pill stock, and full history never leave your phone.",
+                        fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            busy = true
+                            banner = null
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    FirebaseFamilySync.enableAndSignIn(ctx)
+                                }
+                                busy = false
+                                when (res) {
+                                    is FamilySyncResult.Ok -> enabled = true
+                                    is FamilySyncResult.Error -> {
+                                        prefs.familyEnabled = false
+                                        banner = if (ar) "تعذّر الاتصال، اتأكد من الإنترنت وجرب تاني"
+                                        else "Could not connect — check internet and try again"
+                                    }
+                                    FamilySyncResult.NotEnabled -> {}
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = LocalTheme.current.primary)
+                    ) {
+                        Text(
+                            if (busy) (if (ar) "جاري التفعيل…" else "Enabling…")
+                            else (if (ar) "تفعيل ميزة العائلة" else "Enable Family"),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            banner?.let {
+                Spacer(Modifier.height(10.dp))
+                Text(it, color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E), fontSize = 14.sp)
+            }
+            return@Column
         }
 
-        // Pairing actions card
+        // 1) Pairing actions card
         Card(
             colors = CardDefaults.cardColors(containerColor = softSurface()),
             shape = RoundedCornerShape(18.dp),
@@ -289,10 +507,8 @@ internal fun FamilyScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {
-                            val t = System.currentTimeMillis()
-                            codeClock = t
-                            activeCode = generatePairingCode(now = t)
-                            showCreateCodeDialog = true
+                            if (activeCode?.isExpired(System.currentTimeMillis()) == true) activeCode = null
+                            showCreateDialog = true
                         },
                         modifier = Modifier.weight(1f).height(46.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = LocalTheme.current.primary)
@@ -300,18 +516,68 @@ internal fun FamilyScreen(
                         Text(if (ar) "إنشاء كود" else "Create code", fontSize = 15.sp, maxLines = 1)
                     }
                     OutlinedButton(
-                        onClick = { showEnterCodeDialog = true },
+                        onClick = { showEnterDialog = true },
                         modifier = Modifier.weight(1f).height(46.dp)
                     ) {
                         Text(if (ar) "إدخال كود" else "Enter code", fontSize = 15.sp, maxLines = 1)
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (ar) "أسماء عامة للجرعات (الجرعة 1، 2…)"
+                        else "Generic dose labels (Dose 1, 2…)",
+                        fontSize = 13.sp,
+                        color = Color.Gray,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = genericLabels,
+                        onCheckedChange = {
+                            genericLabels = it
+                            prefs.familyGenericLabels = it
+                            scope.launch(Dispatchers.IO) {
+                                FirebaseFamilySync.pushMyTodayStatus(ctx, meds, logs)
+                            }
+                        }
+                    )
+                }
+                if (sharedCount > 0) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (ar) "بتشارك حالة جرعات اليوم ✓" else "Sharing today's dose status ✓",
+                            color = Color(0xFF2E8B6E),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        TextButton(onClick = { confirmStopSharing = true }) {
+                            Text(
+                                if (ar) "إيقاف المشاركة" else "Stop sharing",
+                                color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
             }
+        }
+
+        banner?.let {
+            Spacer(Modifier.height(10.dp))
+            Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
 
         Spacer(Modifier.height(18.dp))
 
-        // Linked members section
+        // 2) Linked members today status
         Text(
             if (ar) "حالة جرعات النهاردة" else "Today's dose status",
             fontSize = 19.sp,
@@ -339,21 +605,11 @@ internal fun FamilyScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (ar) "بعد ربط موبايلين، هتظهر هنا جرعات كل فرد النهاردة وحالتها."
-                        else "Once two phones are linked, each member's today doses and status will appear here.",
+                        if (ar) "اعمل كود على موبايل فرد العائلة، واكتبه هنا في «إدخال كود»."
+                        else "Create a code on your family member's phone, then tap \"Enter code\" here.",
                         color = Color.Gray,
                         fontSize = 13.sp
                     )
-                    Spacer(Modifier.height(10.dp))
-                    TextButton(onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                FamilyStore.upsert(ctx, buildLocalPreviewMember(now, zone, ar))
-                            }
-                        }
-                    }) {
-                        Text(if (ar) "معاينة محلية ببيانات تجريبية" else "Preview locally with sample data")
-                    }
                 }
             }
         } else {
@@ -362,12 +618,11 @@ internal fun FamilyScreen(
                     ar = ar,
                     dark = dark,
                     member = member,
-                    today = today,
                     now = now,
                     zone = zone,
                     fmt = fmt,
                     missedMin = missedMin,
-                    onRemove = { toUnlink = member }
+                    onUnlink = { toUnlink = member }
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -375,7 +630,7 @@ internal fun FamilyScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Adjustable missed-dose alert delay (default 30 min)
+        // 3) Adjustable missed-dose alert delay (default 30 min)
         Card(
             colors = CardDefaults.cardColors(containerColor = softSurface()),
             shape = RoundedCornerShape(18.dp),
@@ -383,14 +638,14 @@ internal fun FamilyScreen(
         ) {
             Column(Modifier.padding(14.dp)) {
                 Text(
-                    if (ar) "⏰ تنبيه الجرعة الفائتة" else "⏰ Missed-dose alert delay",
+                    if (ar) "⏰ تنبيه لو جرعة فاتت" else "⏰ Missed-dose alert delay",
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (ar) "التنبيه بعد المدة دي من ميعاد الجرعة (يتفعّل مع المزامنة عن بُعد)"
-                    else "Alert watcher after this delay past due time (activates with remote sync)",
+                    if (ar) "ينبهك بعد المدة دي من ميعاد الجرعة لو متاخدتش"
+                    else "Alerts you after this delay past due time if not taken",
                     color = Color.Gray,
                     fontSize = 13.sp
                 )
@@ -416,6 +671,7 @@ internal fun FamilyScreen(
                                 .clickable {
                                     missedMin = m
                                     prefs.familyMissedMinutes = m
+                                    scope.launch(Dispatchers.IO) { FamilyNotify.rescheduleAll(ctx) }
                                 }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
@@ -432,7 +688,19 @@ internal fun FamilyScreen(
                 }
             }
         }
-        Spacer(Modifier.height(28.dp))
+
+        Spacer(Modifier.height(12.dp))
+        TextButton(
+            onClick = { confirmDisable = true },
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        ) {
+            Text(
+                if (ar) "إيقاف ميزة العائلة ومسح الروابط" else "Turn off Family & delete links",
+                color = Color.Gray,
+                fontSize = 13.sp
+            )
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -441,21 +709,17 @@ private fun FamilyMemberCard(
     ar: Boolean,
     dark: Boolean,
     member: FamilyMember,
-    today: LocalDate,
     now: Long,
     zone: ZoneId,
     fmt: DateTimeFormatter,
     missedMin: Int,
-    onRemove: () -> Unit
+    onUnlink: () -> Unit
 ) {
-    val doses = memberTodayDoses(member, today, zone)
-    val summary = summarizeMemberToday(doses, now, missedMin)
-    val stateLabel = when (member.state) {
-        FamilyConnectionState.LOCAL_PREVIEW ->
-            if (ar) "معاينة محلية · غير متصل" else "Local preview · Not connected"
-        FamilyConnectionState.NOT_CONNECTED ->
-            if (ar) "غير متصل بعد" else "Not connected yet"
-    }
+    val summary = summarizeMemberToday(member.doses, now, missedMin)
+    val updatedText = member.updatedAt?.let {
+        val t = Instant.ofEpochMilli(it).atZone(zone).format(fmt)
+        if (ar) "آخر تحديث $t" else "Updated $t"
+    } ?: (if (ar) "في انتظار التحديث" else "Waiting for update")
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -470,7 +734,7 @@ private fun FamilyMemberCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(member.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(stateLabel, color = Color.Gray, fontSize = 12.sp)
+                    Text(updatedText, color = Color.Gray, fontSize = 12.sp)
                 }
                 Box(
                     Modifier
@@ -488,9 +752,9 @@ private fun FamilyMemberCard(
                 }
             }
 
-            if (doses.isNotEmpty()) {
+            if (member.doses.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                doses.forEach { dose ->
+                member.doses.forEach { dose ->
                     val state = familyDoseState(dose, now, missedMin)
                     val (statusText, statusColor) = when (state) {
                         FamilyDoseState.TAKEN ->
@@ -510,7 +774,7 @@ private fun FamilyMemberCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            dose.med.name,
+                            dose.label,
                             modifier = Modifier.weight(1f),
                             fontWeight = FontWeight.Medium,
                             color = if (dose.taken) Color.Gray else MaterialTheme.colorScheme.onSurface
@@ -527,9 +791,9 @@ private fun FamilyMemberCard(
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onRemove) {
+                TextButton(onClick = onUnlink) {
                     Text(
-                        if (ar) "إزالة" else "Remove",
+                        if (ar) "فك الربط" else "Unlink",
                         color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
                         fontSize = 14.sp
                     )

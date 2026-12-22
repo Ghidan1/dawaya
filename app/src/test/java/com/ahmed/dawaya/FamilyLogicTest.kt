@@ -1,7 +1,6 @@
 package com.ahmed.dawaya
 
 import com.ahmed.dawaya.core.*
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
@@ -18,12 +17,14 @@ class FamilyLogicTest {
         amount = 1.0,
         scheduleType = ScheduleType.TIMES,
         timesMinutes = listOf(8 * 60, 20 * 60),
-        startEpochDay = start.toEpochDay()
+        startEpochDay = start.toEpochDay(),
+        note = "private doctor note",
+        stockRemaining = 10.0
     )
 
     @Test fun pairingCodeFormatExpiryAndNormalization() {
         val t0 = 1_000_000L
-        val code = generatePairingCode(now = t0, random = Random(7))
+        val code = generatePairingCode(pairId = "pair-1", now = t0, random = Random(7))
         assertTrue(code.code.matches(Regex("[2-9A-HJ-NP-Z]{3}-[2-9A-HJ-NP-Z]{3}")))
         assertFalse(code.isExpired(t0 + PAIRING_CODE_TTL_MS - 1))
         assertTrue(code.isExpired(t0 + PAIRING_CODE_TTL_MS))
@@ -31,25 +32,44 @@ class FamilyLogicTest {
         assertEquals(0L, code.remainingSeconds(t0 + PAIRING_CODE_TTL_MS + 5000))
 
         assertEquals(code.code, normalizePairingCode(code.code.lowercase().replace("-", " ")))
-        assertNull(normalizePairingCode("ABC-12"))      // too short
-        assertNull(normalizePairingCode("000-OOO"))     // ambiguous chars rejected
+        assertNull(normalizePairingCode("ABC-12"))
+        assertNull(normalizePairingCode("000-OOO"))
+    }
+
+    @Test fun minimalTodayDosesRespectsGenericLabelsAndStripsPrivateData() {
+        val med = sampleMed()
+        val doses = dosesForDate(med, start, zone)
+        val logs = listOf(DoseLog(1, med.id, doses[0], DoseStatus.TAKEN, takenAt = doses[0]))
+
+        val named = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = false, ar = false)
+        assertEquals(2, named.size)
+        assertEquals("Blood Pressure", named[0].label)
+        assertEquals("TAKEN", named[0].status)
+        assertEquals("PENDING", named[1].status)
+
+        val genericAr = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = true, ar = true)
+        assertEquals("الجرعة 1", genericAr[0].label)
+        assertEquals("الجرعة 2", genericAr[1].label)
+
+        val genericEn = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = true, ar = false)
+        assertEquals("Dose 1", genericEn[0].label)
+        assertEquals("Dose 2", genericEn[1].label)
     }
 
     @Test fun todayStatusClassificationAndSummary() {
         val med = sampleMed()
         val doses = dosesForDate(med, start, zone)
         val logs = listOf(DoseLog(1, med.id, doses[0], DoseStatus.TAKEN, takenAt = doses[0]))
-        val member = FamilyMember("m1", "Mom", listOf(med), logs, state = FamilyConnectionState.LOCAL_PREVIEW)
-        val todayDoses = memberTodayDoses(member, start, zone)
+        val slots = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = false, ar = false)
 
         // 10 minutes after doses[1]: DUE (not yet missed for 30m delay)
-        assertEquals(FamilyDoseState.TAKEN, familyDoseState(todayDoses[0], doses[1] + 10 * 60_000L, 30))
-        assertEquals(FamilyDoseState.DUE, familyDoseState(todayDoses[1], doses[1] + 10 * 60_000L, 30))
+        assertEquals(FamilyDoseState.TAKEN, familyDoseState(slots[0], doses[1] + 10 * 60_000L, 30))
+        assertEquals(FamilyDoseState.DUE, familyDoseState(slots[1], doses[1] + 10 * 60_000L, 30))
 
         // 30 minutes after doses[1]: MISSED_OVERDUE
         val at30 = doses[1] + 30 * 60_000L
-        assertEquals(FamilyDoseState.MISSED_OVERDUE, familyDoseState(todayDoses[1], at30, 30))
-        val summary = summarizeMemberToday(todayDoses, at30, 30)
+        assertEquals(FamilyDoseState.MISSED_OVERDUE, familyDoseState(slots[1], at30, 30))
+        val summary = summarizeMemberToday(slots, at30, 30)
         assertEquals(2, summary.total)
         assertEquals(1, summary.taken)
         assertEquals(1, summary.missedOverdue)
@@ -58,39 +78,32 @@ class FamilyLogicTest {
     @Test fun missedDoseAlertRespectsAdjustableDelay() {
         val med = sampleMed()
         val doses = dosesForDate(med, start, zone)
-        val member = FamilyMember("m1", "Mom", listOf(med), emptyList())
+        val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = false, ar = false)
+        val member = FamilyMember("pair-1", "uid-1", "Mom", start.toString(), slots, updatedAt = doses[0])
 
-        val alert30 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 30, zone = zone)
+        val alert30 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 30)
         assertEquals(doses[0] + 30 * 60_000L, alert30!!.alertAt)
 
-        val alert15 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 15, zone = zone)
+        val alert15 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 15)
         assertEquals(doses[0] + 15 * 60_000L, alert15!!.alertAt)
 
-        assertNull(nextFamilyMissedAlert(member, doses[0], delayMinutes = 0, zone = zone))
-        assertTrue(isFamilyDoseStillMissed(member, med.id, doses[0], doses[0] + 30 * 60_000L, 30))
+        assertNull(nextFamilyMissedAlert(member, doses[0], delayMinutes = 0))
+        assertTrue(isFamilyDoseStillMissed(member, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30))
 
-        val taken = member.copy(logs = listOf(DoseLog(1, med.id, doses[0], DoseStatus.TAKEN, doses[0])))
-        assertFalse(isFamilyDoseStillMissed(taken, med.id, doses[0], doses[0] + 30 * 60_000L, 30))
-    }
-
-    @Test fun localOnlyTransportReportsNotConnected() = runBlocking {
-        assertFalse(LocalOnlyFamilyTransport.isConnected)
-        assertEquals(FamilySyncResult.NotConnected, LocalOnlyFamilyTransport.createPairingCode("Mom"))
-        assertEquals(FamilySyncResult.NotConnected, LocalOnlyFamilyTransport.redeemPairingCode("K7M-492"))
-        assertEquals(FamilySyncResult.NotConnected, LocalOnlyFamilyTransport.unlinkMember("m1"))
+        val takenSlots = slots.mapIndexed { i, d -> if (i == 0) d.copy(status = "TAKEN") else d }
+        val takenMember = member.copy(doses = takenSlots)
+        assertFalse(isFamilyDoseStillMissed(takenMember, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30))
     }
 
     @Test fun persistenceRoundTrip() {
-        val preview = buildLocalPreviewMember(
-            now = start.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
-            zone = zone,
-            ar = false
-        )
-        val restored = familyMembersFromJson(familyMembersToJson(listOf(preview)))
+        val med = sampleMed()
+        val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = true, ar = false)
+        val m = FamilyMember("pair-1", "uid-1", "Mom", start.toString(), slots, updatedAt = 12345L)
+        val restored = familyMembersFromJson(familyMembersToJson(listOf(m)))
         assertEquals(1, restored.size)
-        assertEquals(preview.memberId, restored[0].memberId)
-        assertEquals(FamilyConnectionState.LOCAL_PREVIEW, restored[0].state)
-        assertEquals(preview.meds.size, restored[0].meds.size)
-        assertEquals(preview.logs.size, restored[0].logs.size)
+        assertEquals("pair-1", restored[0].pairId)
+        assertEquals("Mom", restored[0].name)
+        assertEquals(2, restored[0].doses.size)
+        assertEquals("Dose 1", restored[0].doses[0].label)
     }
 }

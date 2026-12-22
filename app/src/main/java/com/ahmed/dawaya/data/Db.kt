@@ -125,5 +125,12 @@ class Prefs(ctx: Context) {
     var autoUpdate: Boolean get() = p.getBoolean("autoupd", true); set(v) = p.edit().putBoolean("autoupd", v).apply()
     var lastUpdateCheck: Long get() = p.getLong("updcheck", 0); set(v) = p.edit().putLong("updcheck", v).apply()
     var notifiedUpdate: String get() = p.getString("updnotified", "") ?: ""; set(v) = p.edit().putString("updnotified", v).apply()
+    // Family Phase 1 (strictly opt-in; default false keeps non-Family users 100% offline)
+    var familyEnabled: Boolean get() = p.getBoolean("fam_enabled", false); set(v) = p.edit().putBoolean("fam_enabled", v).apply()
+    var familyDisplayName: String get() = p.getString("fam_name", "") ?: ""; set(v) = p.edit().putString("fam_name", v).apply()
+    var familyGenericLabels: Boolean get() = p.getBoolean("fam_generic", false); set(v) = p.edit().putBoolean("fam_generic", v).apply()
     var familyMissedMinutes: Int get() = p.getInt("fam_missed_min", 30); set(v) = p.edit().putInt("fam_missed_min", v).apply()
+    var familySharedPairIds: Set<String>
+        get() = (p.getStringSet("fam_shared_pairs", emptySet()) ?: emptySet()).toSet()
+        set(v) = p.edit().putStringSet("fam_shared_pairs", v.toSet()).apply()
 }

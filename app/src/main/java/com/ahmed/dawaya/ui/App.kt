@@ -306,7 +306,7 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
                 when (t) {
                     0 -> TodayScreen(ar, medItems, logItems, now, onAdd = { adding = true })
                     1 -> MedsScreen(ar, medItems, onEdit = { editing = it }, onAdd = { adding = true })
-                    2 -> FamilyScreen(ar, now)
+                    2 -> FamilyScreen(ar, medItems, logItems, now)
                     3 -> LogScreen(ar, medItems, logItems, now)
                     else -> SettingsScreen(ar, onLang, dark, onDark, medItems, logItems, themeId, onTheme)
                 }
@@ -1407,8 +1407,8 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         }
         Spacer(Modifier.height(26.dp))
         Text(if (ar)
-            "دوايا متابع ومساعد تذكير بس، مش بديل عن إرشادات الطبيب أو الصيدلي. كل بياناتك على موبايلك، والإنترنت للتحقق من التحديثات بس."
-            else "Dawaya is a reminder tracker only, not a substitute for your doctor or pharmacist. All data stays on your phone; internet is only for update checks.",
+            "دوايا متابع ومساعد تذكير بس، مش بديل عن إرشادات الطبيب أو الصيدلي. كل بياناتك على موبايلك، والإنترنت للتحقق من التحديثات فقط — وميزة العائلة اختيارية وتُرسل حالة جرعات اليوم فقط عند تفعيلها."
+            else "Dawaya is a reminder tracker only, not a substitute for your doctor or pharmacist. All data stays on your phone and internet is for update checks only — optional Family sync sends today's minimal dose status only if you turn it on.",
             color = Color.Gray, fontSize = 14.sp)
     }
 }

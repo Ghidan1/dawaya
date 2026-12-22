@@ -3,7 +3,6 @@ package com.ahmed.dawaya.core
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Random
@@ -11,12 +10,13 @@ import java.util.Random
 const val PAIRING_CODE_TTL_MS = 10 * 60_000L
 private const val CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
-enum class FamilyConnectionState { NOT_CONNECTED, LOCAL_PREVIEW }
+enum class FamilyConnectionState { CONNECTED, NOT_CONNECTED }
 enum class FamilyDoseState { TAKEN, SKIPPED, UPCOMING, DUE, MISSED_OVERDUE }
 
 /** Short-lived 6-char pairing code (e.g. "K7M-492") with explicit expiry. */
 data class PairingCode(
     val code: String,
+    val pairId: String,
     val createdAt: Long,
     val expiresAt: Long
 ) {
@@ -24,13 +24,29 @@ data class PairingCode(
     fun remainingSeconds(now: Long): Long = ((expiresAt - now).coerceAtLeast(0L)) / 1000L
 }
 
+/**
+ * Minimal today-only dose status shared with a linked watcher.
+ * Never includes notes, stock counts, full history, phone numbers, emails, or accounts.
+ */
+data class FamilyDoseSlot(
+    val slot: Int,
+    val label: String,
+    val scheduledAt: Long,
+    val effectiveAt: Long,
+    val status: String // "PENDING", "TAKEN", "SKIPPED", "SNOOZED"
+) {
+    val taken: Boolean get() = status == "TAKEN"
+    val skipped: Boolean get() = status == "SKIPPED"
+}
+
 data class FamilyMember(
-    val memberId: String,
+    val pairId: String,
+    val ownerUid: String,
     val name: String,
-    val meds: List<Medication>,
-    val logs: List<DoseLog>,
-    val lastSyncedAt: Long? = null,
-    val state: FamilyConnectionState = FamilyConnectionState.NOT_CONNECTED
+    val todayDate: String,
+    val doses: List<FamilyDoseSlot>,
+    val updatedAt: Long? = null,
+    val state: FamilyConnectionState = FamilyConnectionState.CONNECTED
 )
 
 data class FamilyTodaySummary(
@@ -42,41 +58,26 @@ data class FamilyTodaySummary(
 
 data class FamilyMissedAlert(
     val member: FamilyMember,
-    val dose: DoseInstance,
+    val dose: FamilyDoseSlot,
     val alertAt: Long
 )
 
-/** Transport boundary for future Phase 1 remote sync backend (not connected yet). */
 sealed class FamilySyncResult<out T> {
     data class Ok<T>(val value: T) : FamilySyncResult<T>()
-    data object NotConnected : FamilySyncResult<Nothing>()
+    data object NotEnabled : FamilySyncResult<Nothing>()
     data class Error(val reason: String) : FamilySyncResult<Nothing>()
-}
-
-interface FamilySyncTransport {
-    val isConnected: Boolean
-    suspend fun createPairingCode(displayName: String): FamilySyncResult<PairingCode>
-    suspend fun redeemPairingCode(normalizedCode: String): FamilySyncResult<FamilyMember>
-    suspend fun unlinkMember(memberId: String): FamilySyncResult<Unit>
-}
-
-/** Honest default transport while no remote backend is connected: zero network calls. */
-object LocalOnlyFamilyTransport : FamilySyncTransport {
-    override val isConnected: Boolean = false
-    override suspend fun createPairingCode(displayName: String) = FamilySyncResult.NotConnected
-    override suspend fun redeemPairingCode(normalizedCode: String) = FamilySyncResult.NotConnected
-    override suspend fun unlinkMember(memberId: String) = FamilySyncResult.NotConnected
 }
 
 /** Generate a short-lived 6-char pairing code without ambiguous characters (0/O/1/I/L). */
 fun generatePairingCode(
+    pairId: String,
     now: Long = System.currentTimeMillis(),
     ttlMs: Long = PAIRING_CODE_TTL_MS,
     random: Random = SecureRandom()
 ): PairingCode {
     val chars = CharArray(6) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] }
     val code = "${chars[0]}${chars[1]}${chars[2]}-${chars[3]}${chars[4]}${chars[5]}"
-    return PairingCode(code = code, createdAt = now, expiresAt = now + ttlMs)
+    return PairingCode(code = code, pairId = pairId, createdAt = now, expiresAt = now + ttlMs)
 }
 
 /** Normalize user-typed pairing code to "XXX-XXX", or return null if invalid. */
@@ -87,10 +88,43 @@ fun normalizePairingCode(raw: String): String? {
     return "${clean.substring(0, 3)}-${clean.substring(3, 6)}"
 }
 
-fun memberTodayDoses(member: FamilyMember, today: LocalDate, zone: ZoneId): List<DoseInstance> =
-    doseInstances(member.meds, member.logs, today, today, zone)
+/**
+ * Build today's minimal dose slots for remote sync.
+ * Strips notes, stock, full history, and (when [genericLabels] is true) medication names.
+ */
+fun buildMinimalTodayDoses(
+    meds: List<Medication>,
+    logs: List<DoseLog>,
+    today: LocalDate,
+    zone: ZoneId,
+    genericLabels: Boolean,
+    ar: Boolean
+): List<FamilyDoseSlot> {
+    val instances = doseInstances(meds, logs, today, today, zone)
+    return instances.take(50).mapIndexed { idx, dose ->
+        val slot = idx + 1
+        val label = if (genericLabels) {
+            if (ar) "الجرعة $slot" else "Dose $slot"
+        } else {
+            dose.med.name.trim().take(40).ifEmpty { if (ar) "الجرعة $slot" else "Dose $slot" }
+        }
+        val status = when (dose.log?.status) {
+            DoseStatus.TAKEN -> "TAKEN"
+            DoseStatus.SKIPPED -> "SKIPPED"
+            DoseStatus.SNOOZED -> "SNOOZED"
+            null -> "PENDING"
+        }
+        FamilyDoseSlot(
+            slot = slot,
+            label = label,
+            scheduledAt = dose.scheduledAt,
+            effectiveAt = dose.effectiveAt,
+            status = status
+        )
+    }
+}
 
-fun familyDoseState(dose: DoseInstance, now: Long, missedDelayMinutes: Int): FamilyDoseState {
+fun familyDoseState(dose: FamilyDoseSlot, now: Long, missedDelayMinutes: Int): FamilyDoseState {
     if (dose.taken) return FamilyDoseState.TAKEN
     if (dose.skipped) return FamilyDoseState.SKIPPED
     if (now < dose.effectiveAt) return FamilyDoseState.UPCOMING
@@ -103,7 +137,7 @@ fun familyDoseState(dose: DoseInstance, now: Long, missedDelayMinutes: Int): Fam
 }
 
 fun summarizeMemberToday(
-    doses: List<DoseInstance>,
+    doses: List<FamilyDoseSlot>,
     now: Long,
     missedDelayMinutes: Int
 ): FamilyTodaySummary {
@@ -128,13 +162,11 @@ fun summarizeMemberToday(
 fun nextFamilyMissedAlert(
     member: FamilyMember,
     now: Long,
-    delayMinutes: Int,
-    zone: ZoneId
+    delayMinutes: Int
 ): FamilyMissedAlert? {
     if (delayMinutes <= 0) return null
     val delayMs = delayMinutes * 60_000L
-    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    return doseInstances(member.meds, member.logs, today.minusDays(1), today.plusDays(14), zone)
+    return member.doses
         .filter { !it.taken && !it.skipped }
         .map { FamilyMissedAlert(member, it, it.effectiveAt + delayMs) }
         .filter { it.alertAt > now }
@@ -143,82 +175,39 @@ fun nextFamilyMissedAlert(
 
 fun isFamilyDoseStillMissed(
     member: FamilyMember,
-    medId: Long,
+    slot: Int,
     scheduledAt: Long,
     now: Long,
     delayMinutes: Int
 ): Boolean {
     if (delayMinutes <= 0) return false
-    val med = member.meds.firstOrNull { it.id == medId && !it.paused } ?: return false
-    val log = member.logs.firstOrNull { it.medId == med.id && it.scheduledAt == scheduledAt }
-    if (log?.status == DoseStatus.TAKEN || log?.status == DoseStatus.SKIPPED) return false
-    val effectiveAt = log?.snoozedUntil ?: scheduledAt
-    return now >= effectiveAt + delayMinutes * 60_000L - 1000L
-}
-
-/** Sample local-only member for UI previewing before any remote backend is connected. */
-fun buildLocalPreviewMember(now: Long, zone: ZoneId, ar: Boolean): FamilyMember {
-    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val startDay = today.toEpochDay()
-    val m1 = Medication(
-        id = 1L,
-        name = if (ar) "دوا الضغط" else "Blood pressure med",
-        amount = 1.0,
-        scheduleType = ScheduleType.TIMES,
-        timesMinutes = listOf(8 * 60, 20 * 60),
-        startEpochDay = startDay
-    )
-    val m2 = Medication(
-        id = 2L,
-        name = if (ar) "فيتامين د" else "Vitamin D",
-        amount = 1.0,
-        scheduleType = ScheduleType.TIMES,
-        timesMinutes = listOf(14 * 60),
-        startEpochDay = startDay
-    )
-    val d1 = dosesForDate(m1, today, zone)
-    val logs = if (d1.isNotEmpty()) {
-        listOf(DoseLog(1L, m1.id, d1[0], DoseStatus.TAKEN, takenAt = d1[0]))
-    } else emptyList()
-    return FamilyMember(
-        memberId = "local-preview",
-        name = if (ar) "معاينة (ماما)" else "Preview (Mom)",
-        meds = listOf(m1, m2),
-        logs = logs,
-        lastSyncedAt = null,
-        state = FamilyConnectionState.LOCAL_PREVIEW
-    )
+    val dose = member.doses.firstOrNull { it.slot == slot && it.scheduledAt == scheduledAt }
+        ?: member.doses.firstOrNull { it.scheduledAt == scheduledAt }
+        ?: return false
+    if (dose.taken || dose.skipped) return false
+    return now >= dose.effectiveAt + delayMinutes * 60_000L - 1000L
 }
 
 fun familyMembersToJson(members: List<FamilyMember>): String {
-    val root = JSONObject().put("version", 1)
+    val root = JSONObject().put("version", 2)
     val arr = JSONArray()
     for (m in members) {
         arr.put(JSONObject().apply {
-            put("id", m.memberId)
+            put("pairId", m.pairId)
+            put("ownerUid", m.ownerUid)
             put("name", m.name)
-            if (m.lastSyncedAt != null) put("lastSyncedAt", m.lastSyncedAt)
+            put("todayDate", m.todayDate)
+            if (m.updatedAt != null) put("updatedAt", m.updatedAt)
             put("state", m.state.name)
-            val medsArr = JSONArray()
-            for (med in m.meds) medsArr.put(JSONObject().apply {
-                put("id", med.id); put("name", med.name); put("form", med.form.name)
-                put("amount", med.amount); put("scheduleType", med.scheduleType.name)
-                put("timesMinutes", JSONArray(med.timesMinutes))
-                put("intervalHours", med.intervalHours)
-                put("intervalStartMinute", med.intervalStartMinute)
-                put("daysMask", med.daysMask); put("food", med.food.name)
-                put("startEpochDay", med.startEpochDay); put("courseDays", med.courseDays)
-                put("paused", med.paused)
+            val dosesArr = JSONArray()
+            for (d in m.doses) dosesArr.put(JSONObject().apply {
+                put("slot", d.slot)
+                put("label", d.label)
+                put("scheduledAt", d.scheduledAt)
+                put("effectiveAt", d.effectiveAt)
+                put("status", d.status)
             })
-            put("meds", medsArr)
-            val logsArr = JSONArray()
-            for (log in m.logs) logsArr.put(JSONObject().apply {
-                put("id", log.id); put("medId", log.medId); put("scheduledAt", log.scheduledAt)
-                put("status", log.status.name)
-                if (log.takenAt != null) put("takenAt", log.takenAt)
-                if (log.snoozedUntil != null) put("snoozedUntil", log.snoozedUntil)
-            })
-            put("logs", logsArr)
+            put("doses", dosesArr)
         })
     }
     root.put("members", arr)
@@ -230,60 +219,31 @@ fun familyMembersFromJson(text: String): List<FamilyMember> {
     val root = try { JSONObject(text) } catch (e: Exception) { return emptyList() }
     val arr = root.optJSONArray("members") ?: return emptyList()
     val out = mutableListOf<FamilyMember>()
-    val minDay = LocalDate.of(2000, 1, 1).toEpochDay()
-    val maxDay = LocalDate.of(2100, 1, 1).toEpochDay()
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
-        val memberId = o.optString("id").trim()
+        val pairId = o.optString("pairId").trim()
         val name = o.optString("name").trim()
-        if (memberId.isEmpty() || name.isEmpty()) continue
+        if (pairId.isEmpty() || name.isEmpty()) continue
+        val ownerUid = o.optString("ownerUid").trim()
+        val todayDate = o.optString("todayDate").trim()
+        val updatedAt = if (o.has("updatedAt") && !o.isNull("updatedAt")) o.optLong("updatedAt") else null
         val state = runCatching { FamilyConnectionState.valueOf(o.optString("state")) }
-            .getOrDefault(FamilyConnectionState.NOT_CONNECTED)
-        val lastSyncedAt = if (o.has("lastSyncedAt") && !o.isNull("lastSyncedAt")) o.optLong("lastSyncedAt") else null
-        val medsArr = o.optJSONArray("meds") ?: JSONArray()
-        val meds = mutableListOf<Medication>()
-        for (j in 0 until medsArr.length()) {
-            val mo = medsArr.optJSONObject(j) ?: continue
-            val medName = mo.optString("name").trim()
-            if (medName.isEmpty()) continue
-            val tmArr = mo.optJSONArray("timesMinutes") ?: JSONArray()
-            val times = (0 until tmArr.length()).map { tmArr.optInt(it, -1) }.filter { it in 0..1439 }
-            val amount = mo.optDouble("amount", 1.0).takeIf { it > 0 && it <= 100 } ?: 1.0
-            meds += Medication(
-                id = mo.optLong("id", (j + 1).toLong()),
-                name = medName,
-                form = runCatching { DoseForm.valueOf(mo.optString("form")) }.getOrDefault(DoseForm.TABLET),
-                amount = amount,
-                scheduleType = runCatching { ScheduleType.valueOf(mo.optString("scheduleType")) }
-                    .getOrDefault(ScheduleType.TIMES),
-                timesMinutes = times.ifEmpty { listOf(8 * 60) },
-                intervalHours = mo.optInt("intervalHours", 8).coerceIn(1, 24),
-                intervalStartMinute = mo.optInt("intervalStartMinute", 360).coerceIn(0, 1439),
-                daysMask = mo.optInt("daysMask", 0) and 0x7F,
-                food = runCatching { FoodRelation.valueOf(mo.optString("food")) }.getOrDefault(FoodRelation.NONE),
-                startEpochDay = mo.optLong("startEpochDay", LocalDate.now().toEpochDay()).coerceIn(minDay, maxDay),
-                courseDays = mo.optInt("courseDays", 0).coerceIn(0, 3650),
-                paused = mo.optBoolean("paused", false)
+            .getOrDefault(FamilyConnectionState.CONNECTED)
+        val dosesArr = o.optJSONArray("doses") ?: JSONArray()
+        val doses = mutableListOf<FamilyDoseSlot>()
+        for (j in 0 until dosesArr.length()) {
+            val d = dosesArr.optJSONObject(j) ?: continue
+            val label = d.optString("label").trim()
+            if (label.isEmpty()) continue
+            doses += FamilyDoseSlot(
+                slot = d.optInt("slot", j + 1),
+                label = label,
+                scheduledAt = d.optLong("scheduledAt", 0L),
+                effectiveAt = d.optLong("effectiveAt", d.optLong("scheduledAt", 0L)),
+                status = d.optString("status", "PENDING")
             )
         }
-        val medIds = meds.map { it.id }.toSet()
-        val logsArr = o.optJSONArray("logs") ?: JSONArray()
-        val logs = mutableListOf<DoseLog>()
-        for (j in 0 until logsArr.length()) {
-            val lo = logsArr.optJSONObject(j) ?: continue
-            val medId = lo.optLong("medId", -1L)
-            if (medId !in medIds) continue
-            val status = runCatching { DoseStatus.valueOf(lo.optString("status")) }.getOrNull() ?: continue
-            logs += DoseLog(
-                id = lo.optLong("id", (j + 1).toLong()),
-                medId = medId,
-                scheduledAt = lo.optLong("scheduledAt", 0L),
-                status = status,
-                takenAt = if (lo.has("takenAt") && !lo.isNull("takenAt")) lo.optLong("takenAt") else null,
-                snoozedUntil = if (lo.has("snoozedUntil") && !lo.isNull("snoozedUntil")) lo.optLong("snoozedUntil") else null
-            )
-        }
-        out += FamilyMember(memberId, name, meds, logs, lastSyncedAt, state)
+        out += FamilyMember(pairId, ownerUid, name, todayDate, doses, updatedAt, state)
     }
     return out
 }
