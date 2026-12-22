@@ -47,5 +47,6 @@
             <receiver android:name=".notify.UpdateCheckReceiver" android:exported="false" />
         <receiver android:name=".notify.FriendlyReminderReceiver" android:exported="false" />
         <receiver android:name=".notify.LowStockReceiver" android:exported="false" />
+        <receiver android:name=".notify.FamilyAlertReceiver" android:exported="false" />
     </application>
 </manifest>

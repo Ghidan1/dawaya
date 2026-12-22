@@ -284,6 +284,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 Notify.rescheduleAll(context)
+                FamilyNotify.rescheduleAll(context)
                 scheduleDailyUpdateCheck(context)
                 scheduleFriendlyReminder(context)
                 scheduleLowStockCheck(context)
