@@ -76,6 +76,7 @@ val DawayaThemes = listOf(
     DawayaTheme("breathe", "تنفّس", "Breathe", Color(0xFFC75B12), Color(0xFFF07818), Color(0xFFFBE7D6), Color(0xFFFCF8F3)),
 )
 val LocalTheme = compositionLocalOf { DawayaThemes[0] }
+val LocalDark = compositionLocalOf { false }
 val Amber = Color(0xFFF0A63C)
 val AmberSoft = Color(0xFFFFF3DF)
 val Ink = Color(0xFF1A2B36)
@@ -118,7 +119,8 @@ fun DawayaApp() {
     var themeId by remember { mutableStateOf(prefs.theme) }
     val theme = DawayaThemes.firstOrNull { it.id == themeId } ?: DawayaThemes[0]
     val ar = lang == "ar"
-    val scheme = if (dark || isSystemInDarkTheme() && prefs.dark) darkColorScheme(
+    val isDark = dark || isSystemInDarkTheme() && prefs.dark
+    val scheme = if (isDark) darkColorScheme(
         primary = theme.bright, onPrimary = Color.White, background = Color(0xFF0E1A22),
         surface = Color(0xFF16262F), onBackground = Color(0xFFE6F0F5), onSurface = Color(0xFFE6F0F5)
     ) else lightColorScheme(
@@ -128,7 +130,8 @@ fun DawayaApp() {
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(
             LocalLayoutDirection provides if (ar) LayoutDirection.Rtl else LayoutDirection.Ltr,
-            LocalTheme provides theme
+            LocalTheme provides theme,
+            LocalDark provides isDark
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 MainScreen(ar,
@@ -155,20 +158,30 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     var updateRelease by remember { mutableStateOf<Update.Release?>(null) }
+    var launchPopup by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         scheduleDailyUpdateCheck(ctx)
         scheduleFriendlyReminder(ctx)
         com.ahmed.dawaya.notify.scheduleLowStockCheck(ctx)
-        if (Prefs(ctx).autoUpdate) updateRelease = Update.check(ctx, force = true)
+        if (Prefs(ctx).autoUpdate) {
+            val rel = Update.check(ctx, force = true)
+            if (rel != null && launchPopup == null) {
+                launchPopup = "update"
+                updateRelease = rel
+            }
+        }
     }
     var downloading by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
-    // Low-stock top-up question on open (once per session per med).
+    // Low-stock top-up question on open (once per session per med; deferred if update popup won).
     var stockDismissed by remember { mutableStateOf(setOf<Long>()) }
     val lowMed = medItems.firstOrNull {
         !it.paused && (it.stockRemaining ?: 99.0) <= 3.0 && it.id !in stockDismissed }
-    if (lowMed != null && editing == null && !adding) {
-        var addText by remember(lowMed.id) { mutableStateOf("30") }
+    val showLowStock = lowMed != null && editing == null && !adding &&
+        (launchPopup == null || launchPopup == "stock")
+    if (showLowStock) {
+        SideEffect { if (launchPopup == null) launchPopup = "stock" }
+        var addText by remember(lowMed!!.id) { mutableStateOf("30") }
         AlertDialog(onDismissRequest = { stockDismissed = stockDismissed + lowMed.id },
             title = { Text(if (ar) "📦 مخزون ${lowMed.name} قرب يخلص"
                             else "📦 ${lowMed.name} is running low") },
@@ -300,6 +313,7 @@ private fun TodayScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>
     val week = doseInstances(meds, logs, today.minusDays(6), today, zone)
     val adh = adherence(week, now)
     val next = doses.firstOrNull { !it.taken && !it.skipped && it.effectiveAt > now }
+    val snoozeMin = Prefs(ctx).repeatMinutes.takeIf { it > 0 } ?: 15
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(if (ar) "جرعات النهاردة" else "Today's doses",
             fontSize = 26.sp, fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
@@ -339,9 +353,9 @@ private fun TodayScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)) {
                 items(doses, key = { "${it.med.id}-${it.scheduledAt}" }) { dose ->
-                    DoseCard(ar, dose, now, isNext = dose == next,
+                    DoseCard(ar, dose, now, isNext = dose == next, snoozeMin = snoozeMin,
                         onTaken = { scope.launch(Dispatchers.IO) { DoseActions.markTaken(ctx, dose) } },
-                        onSnooze = { scope.launch(Dispatchers.IO) { DoseActions.snooze(ctx, dose) } },
+                        onSnooze = { scope.launch(Dispatchers.IO) { DoseActions.snooze(ctx, dose, snoozeMin) } },
                         onSkip = { scope.launch(Dispatchers.IO) { DoseActions.markSkipped(ctx, dose) } },
                         onUndo = { scope.launch(Dispatchers.IO) { DoseActions.undoTaken(ctx, dose) } })
                 }
@@ -351,12 +365,13 @@ private fun TodayScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>
 }
 
 @Composable
-private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean,
+private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean, snoozeMin: Int,
                      onTaken: () -> Unit, onSnooze: () -> Unit, onSkip: () -> Unit, onUndo: () -> Unit) {
+    val dark = LocalDark.current
     val missed = dose.isMissed(now)
     val bg = when {
-        isNext -> AmberSoft
-        missed -> Color(0xFFFDECEC)
+        isNext -> if (dark) Color(0xFF2B2416) else AmberSoft
+        missed -> if (dark) Color(0xFF2E1A1C) else Color(0xFFFDECEC)
         else -> MaterialTheme.colorScheme.surface
     }
     Card(colors = CardDefaults.cardColors(containerColor = bg),
@@ -366,7 +381,7 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text(dose.med.name, fontSize = 19.sp, fontWeight = FontWeight.Bold,
-                        color = if (dose.taken) Color.Gray else Ink)
+                        color = if (dose.taken) Color.Gray else MaterialTheme.colorScheme.onSurface)
                     val food = foodLabel(dose.med.food, ar)
                     Text("${formatAmount(dose.med.amount)} × ${formLabel(dose.med.form, ar)}" +
                         if (food.isEmpty()) "" else "، $food", color = Color.Gray)
@@ -378,8 +393,9 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
                         dose.taken -> Text(if (ar) "اتاخدت ✓" else "Taken ✓", color = LocalTheme.current.primary)
                         dose.skipped -> Text(if (ar) "اتخطت" else "Skipped", color = Color.Gray)
                         isNext -> Text(if (ar) "الجرعة الجاية" else "Next dose",
-                            color = Color(0xFF9A6200), fontWeight = FontWeight.Bold)
-                        missed -> Text(if (ar) "فاتت" else "Missed", color = Color(0xFFB3261E),
+                            color = if (dark) Amber else Color(0xFF9A6200), fontWeight = FontWeight.Bold)
+                        missed -> Text(if (ar) "فاتت" else "Missed",
+                            color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
                             fontWeight = FontWeight.Bold)
                     }
                 }
@@ -392,7 +408,7 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
                         Text(if (ar) "أخدتها" else "Taken", fontSize = 17.sp)
                     }
                     OutlinedButton(onClick = onSnooze, modifier = Modifier.weight(1f).height(50.dp)) {
-                        Text(if (ar) "أجلها" else "Snooze", fontSize = 17.sp)
+                        Text(if (ar) "أجلها ${snoozeMin}د" else "Snooze ${snoozeMin}m", fontSize = 16.sp, maxLines = 1)
                     }
                     if (missed) OutlinedButton(onClick = onSkip, modifier = Modifier.height(50.dp)) {
                         Text(if (ar) "تخطي" else "Skip")
@@ -924,7 +940,7 @@ private fun SectionCard(icon: String, title: String, summary: String,
                         content: @Composable () -> Unit) {
     Card(shape = RoundedCornerShape(22.dp),
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = if (open) androidx.compose.foundation.BorderStroke(1.5.dp, LocalTheme.current.bright) else null) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(Modifier.fillMaxWidth().clickable { onToggle() },
@@ -1194,11 +1210,13 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                             options.forEach { (value, label) ->
                                 val on = value == selected
                                 Box(Modifier.weight(1f).background(
-                                        if (on) LocalTheme.current.primary else Color.White,
+                                        if (on) LocalTheme.current.primary else MaterialTheme.colorScheme.surface,
                                         RoundedCornerShape(999.dp))
                                     .clickable { onPick(value) }
                                     .padding(horizontal = 2.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, color = if (on) Color.White else Color(0xFF33454F), fontSize = 14.sp, maxLines = 1,
+                                    Text(label,
+                                        color = if (on) Color.White else if (LocalDark.current) MaterialTheme.colorScheme.onSurface else Color(0xFF33454F),
+                                        fontSize = 14.sp, maxLines = 1,
                                         fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                                 }
                             }
