@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.ahmed.dawaya.DawayaWidget
@@ -91,21 +92,32 @@ object Notify {
         }
     }
 
+    private const val TAG = "DawayaNotify"
+
+    fun cancelRepeat(ctx: Context, medId: Long) {
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        am.cancel(pending(ctx, ACTION_REPEAT, medId, 0, SLOT_REPEAT))
+    }
+
     fun cancelFor(ctx: Context, medId: Long) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         am.cancel(pending(ctx, ACTION_FIRE, medId, 0, SLOT_MAIN))
         am.cancel(pending(ctx, ACTION_PRE, medId, 0, SLOT_PRE))
-        am.cancel(pending(ctx, ACTION_REPEAT, medId, 0, SLOT_REPEAT))
+        cancelRepeat(ctx, medId)
     }
 
     /** Schedule the next dose alarm (+ optional -5min pre-reminder) for one medication. */
-    fun scheduleMed(ctx: Context, med: Medication, logs: List<DoseLog>) {
+    fun scheduleMed(ctx: Context, med: Medication, logs: List<DoseLog>,
+                    afterMs: Long = System.currentTimeMillis()) {
         ensureChannel(ctx)
         val am = ctx.getSystemService(AlarmManager::class.java)
         am.cancel(pending(ctx, ACTION_FIRE, med.id, 0, SLOT_MAIN))
         am.cancel(pending(ctx, ACTION_PRE, med.id, 0, SLOT_PRE))
-        if (med.paused) return
-        val next = nextDoseOf(med, logs, System.currentTimeMillis(), ZoneId.systemDefault()) ?: return
+        if (med.paused) {
+            cancelRepeat(ctx, med.id)
+            return
+        }
+        val next = nextDoseOf(med, logs, afterMs, ZoneId.systemDefault()) ?: return
         setAlarm(ctx, next.effectiveAt, pending(ctx, ACTION_FIRE, med.id, next.scheduledAt, SLOT_MAIN))
         val preMin = Prefs(ctx).preMinutes
         if (preMin > 0) {
@@ -116,10 +128,18 @@ object Notify {
         }
     }
 
-    suspend fun rescheduleAll(ctx: Context) {
+    suspend fun rescheduleAll(ctx: Context, minAfterByMed: Map<Long, Long> = emptyMap()) {
         val dao = DawayaDb.get(ctx).dao()
         val logs = dao.allLogs().map { it.toItem() }
-        dao.allMeds().map { it.toItem() }.forEach { scheduleMed(ctx, it, logs) }
+        val now = System.currentTimeMillis()
+        dao.allMeds().map { it.toItem() }.forEach { med ->
+            try {
+                val after = maxOf(now, minAfterByMed[med.id] ?: now)
+                scheduleMed(ctx, med, logs, after)
+            } catch (e: Throwable) {
+                Log.e(TAG, "Failed to schedule med ${med.id}", e)
+            }
+        }
         DawayaWidget.refresh(ctx)
     }
 
@@ -218,7 +238,8 @@ class AlarmReceiver : BroadcastReceiver() {
                             Notify.showDose(context, med, at)
                             Notify.scheduleRepeat(context, medId, at)
                         }
-                        Notify.rescheduleAll(context)
+                        val firedAt = existing?.snoozedUntil ?: at
+                        Notify.rescheduleAll(context, mapOf(medId to maxOf(System.currentTimeMillis(), firedAt + 1)))
                     }
                     Notify.ACTION_REPEAT -> {
                         val snoozeActive = (existing?.snoozedUntil ?: 0) > System.currentTimeMillis()
@@ -236,6 +257,7 @@ class AlarmReceiver : BroadcastReceiver() {
                         if (existing?.status != DoseStatus.TAKEN) {
                             stockAfterTaken(med)?.let { dao.updateMed(MedicationEntity.of(med.copy(stockRemaining = it))) }
                         }
+                        Notify.cancelRepeat(context, medId)
                         Notify.cancelNotification(context, medId, at)
                         Notify.rescheduleAll(context)
                     }
@@ -244,10 +266,13 @@ class AlarmReceiver : BroadcastReceiver() {
                             Prefs(context).repeatMinutes.takeIf { it > 0 } ?: 15)
                         val log = DoseLog(existing?.id ?: 0, medId, at, DoseStatus.SNOOZED, snoozedUntil = until)
                         dao.upsertLog(DoseLogEntity.of(log))
+                        Notify.cancelRepeat(context, medId)
                         Notify.cancelNotification(context, medId, at)
                         Notify.rescheduleAll(context)
                     }
                 }
+            } catch (e: Throwable) {
+                Log.e("AlarmReceiver", "AlarmReceiver failed for action=$action medId=$medId", e)
             } finally { pending.finish() }
         }
     }
@@ -257,7 +282,14 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { Notify.rescheduleAll(context); scheduleDailyUpdateCheck(context); scheduleFriendlyReminder(context); scheduleLowStockCheck(context) } finally { pending.finish() }
+            try {
+                Notify.rescheduleAll(context)
+                scheduleDailyUpdateCheck(context)
+                scheduleFriendlyReminder(context)
+                scheduleLowStockCheck(context)
+            } catch (e: Throwable) {
+                Log.e("BootReceiver", "BootReceiver failed for action=${intent.action}", e)
+            } finally { pending.finish() }
         }
     }
 }
@@ -274,6 +306,7 @@ object DoseActions {
                 dao.updateMed(MedicationEntity.of(dose.med.copy(stockRemaining = it)))
             }
         }
+        Notify.cancelRepeat(ctx, dose.med.id)
         Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)
         Notify.rescheduleAll(ctx)
     }
@@ -291,6 +324,7 @@ object DoseActions {
         val dao = DawayaDb.get(ctx).dao()
         dao.upsertLog(DoseLogEntity.of(
             DoseLog(dose.log?.id ?: 0, dose.med.id, dose.scheduledAt, DoseStatus.SKIPPED)))
+        Notify.cancelRepeat(ctx, dose.med.id)
         Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)
         Notify.rescheduleAll(ctx)
     }
@@ -300,6 +334,7 @@ object DoseActions {
         val until = snoozedUntil(dose.scheduledAt, System.currentTimeMillis(), minutes)
         dao.upsertLog(DoseLogEntity.of(
             DoseLog(dose.log?.id ?: 0, dose.med.id, dose.scheduledAt, DoseStatus.SNOOZED, snoozedUntil = until)))
+        Notify.cancelRepeat(ctx, dose.med.id)
         Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)
         Notify.rescheduleAll(ctx)
     }
@@ -362,6 +397,8 @@ class FriendlyReminderReceiver : BroadcastReceiver() {
                     .setAutoCancel(true).setContentIntent(open).build()
                 try { NotificationManagerCompat.from(ctx).notify(5151, notif) }
                 catch (e: SecurityException) { }
+            } catch (e: Throwable) {
+                Log.e("FriendlyReminder", "FriendlyReminderReceiver failed", e)
             } finally { pending.finish() }
         }
     }
@@ -423,6 +460,8 @@ class LowStockReceiver : BroadcastReceiver() {
                     try { NotificationManagerCompat.from(ctx).notify(6161 + i, notif) }
                     catch (e: SecurityException) { }
                 }
+            } catch (e: Throwable) {
+                Log.e("LowStockReceiver", "LowStockReceiver failed", e)
             } finally { pending.finish() }
         }
     }

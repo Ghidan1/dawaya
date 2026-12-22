@@ -157,7 +157,7 @@ fun snoozedUntil(scheduledAt: Long, now: Long, minutes: Int = 15): Long =
 
 /** Next upcoming dose (not taken/skipped, effective time in the future). */
 fun nextDose(meds: List<Medication>, logs: List<DoseLog>, now: Long, zone: ZoneId): DoseInstance? {
-    val today = LocalDate.now(zone)
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     return doseInstances(meds, logs, today.minusDays(1), today.plusDays(14), zone)
         .filter { !it.taken && !it.skipped && it.effectiveAt > now }
         .minByOrNull { it.effectiveAt }

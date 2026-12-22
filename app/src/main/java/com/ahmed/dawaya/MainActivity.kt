@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.widget.RemoteViews
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -41,7 +42,10 @@ class MainActivity : ComponentActivity() {
             != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
         }
-        CoroutineScope(Dispatchers.IO).launch { Notify.rescheduleAll(applicationContext) }
+        CoroutineScope(Dispatchers.IO).launch {
+            try { Notify.rescheduleAll(applicationContext) }
+            catch (e: Throwable) { Log.e("MainActivity", "Failed to reschedule alarms", e) }
+        }
         setContent { DawayaApp() }
     }
 }
@@ -107,6 +111,8 @@ class DawayaWidget : AppWidgetProvider() {
                     views.setOnClickPendingIntent(R.id.widget_title, open)
                     manager.updateAppWidget(id, views)
                 }
+            } catch (e: Throwable) {
+                Log.e("DawayaWidget", "Widget update failed", e)
             } finally { pending.finish() }
         }
     }
@@ -139,6 +145,8 @@ class WidgetToggleReceiver : BroadcastReceiver() {
                 if (dose.taken) DoseActions.undoTaken(context, dose)
                 else DoseActions.markTaken(context, dose)
                 DawayaWidget.refresh(context)
+            } catch (e: Throwable) {
+                Log.e("WidgetToggleReceiver", "Widget toggle failed", e)
             } finally { pending.finish() }
         }
     }
