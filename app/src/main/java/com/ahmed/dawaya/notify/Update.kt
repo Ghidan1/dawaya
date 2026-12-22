@@ -126,6 +126,8 @@ class UpdateCheckReceiver : BroadcastReceiver() {
                 kotlinx.coroutines.runBlocking {
                     if (Prefs(ctx).autoUpdate) Update.check(ctx, force = true)
                 }
+            } catch (e: Throwable) {
+                android.util.Log.e("UpdateCheckReceiver", "Update check failed", e)
             } finally { pending.finish() }
         }.start()
     }

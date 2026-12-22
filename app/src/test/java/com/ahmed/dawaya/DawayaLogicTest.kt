@@ -84,6 +84,16 @@ class DawayaLogicTest {
         assertEquals(doses[1], next!!.scheduledAt)
     }
 
+    @Test fun nextDoseAdvancesPastFiredDose() {
+        val m = med()
+        val doses = dosesForDate(m, start, zone)
+        // Simulate AlarmManager firing 50ms early: without guard, doses[0] would be picked again.
+        val earlyNow = doses[0] - 50L
+        assertEquals(doses[0], nextDoseOf(m, emptyList(), earlyNow, zone)!!.scheduledAt)
+        val guardedAfter = maxOf(earlyNow, doses[0] + 1)
+        assertEquals(doses[1], nextDoseOf(m, emptyList(), guardedAfter, zone)!!.scheduledAt)
+    }
+
     @Test fun backupRoundTripAndRejectsGarbage() {
         val m = med(stock = 14.0)
         val logs = listOf(DoseLog(5, 1, 123456L, DoseStatus.TAKEN, takenAt = 123999L))

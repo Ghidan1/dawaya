@@ -1032,14 +1032,32 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                 else "Backup has ${importedMeds.size} meds and ${importedLogs.size} dose logs. Current data will be replaced.") },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch(Dispatchers.IO) {
-                        DawayaDb.get(ctx).dao().replaceAll(
-                            importedMeds.map { MedicationEntity.of(it) },
-                            importedLogs.map { com.ahmed.dawaya.data.DoseLogEntity.of(it) })
-                        Notify.rescheduleAll(ctx)
-                    }
+                    val medsToImport = importedMeds
+                    val logsToImport = importedLogs
                     pendingImport = null
-                    message = if (ar) "تم الاستيراد ✓" else "Imported ✓"
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            try {
+                                val dao = DawayaDb.get(ctx).dao()
+                                val oldMedIds = dao.allMeds().map { it.id }
+                                dao.replaceAll(
+                                    medsToImport.map { MedicationEntity.of(it) },
+                                    logsToImport.map { com.ahmed.dawaya.data.DoseLogEntity.of(it) })
+                                oldMedIds.forEach { Notify.cancelFor(ctx, it) }
+                                Notify.rescheduleAll(ctx)
+                                true
+                            } catch (e: Throwable) {
+                                android.util.Log.e("DawayaBackup", "Restore failed", e)
+                                false
+                            }
+                        }
+                        message = if (ok) {
+                            if (ar) "تم الاستيراد ✓" else "Imported ✓"
+                        } else {
+                            if (ar) "الملف ده مش نسخة احتياطية صالحة من دوايا"
+                            else "That file is not a valid Dawaya backup"
+                        }
+                    }
                 }) { Text(if (ar) "استبدل" else "Replace") }
             },
             dismissButton = {
