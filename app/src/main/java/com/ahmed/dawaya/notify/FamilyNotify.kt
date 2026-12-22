@@ -104,6 +104,43 @@ object FamilyNotify {
         }
     }
 
+    private const val ROLLOVER_REQ_CODE = 709_999
+    private const val ACTION_ROLLOVER = "com.ahmed.dawaya.FAMILY_ROLLOVER"
+
+    private fun rolloverPending(ctx: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            ctx,
+            ROLLOVER_REQ_CODE,
+            Intent(ctx, FamilyRolloverReceiver::class.java).setAction(ACTION_ROLLOVER),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    fun cancelDailyRollover(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        am.cancel(rolloverPending(ctx))
+    }
+
+    /** Schedule a 00:05 local-time push so linked watchers see the new day even if owner doesn't open the app. */
+    fun scheduleDailyRollover(ctx: Context) {
+        val prefs = Prefs(ctx)
+        if (!prefs.familyEnabled || prefs.familySharedPairIds.isEmpty()) {
+            cancelDailyRollover(ctx)
+            return
+        }
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val zone = ZoneId.systemDefault()
+        val now = java.time.ZonedDateTime.now(zone)
+        var next = now.toLocalDate().atTime(0, 5).atZone(zone)
+        if (!next.isAfter(now.plusMinutes(1))) next = next.plusDays(1)
+        val triggerAt = next.toInstant().toEpochMilli()
+        val pi = rolloverPending(ctx)
+        try {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Could not schedule family daily rollover", e)
+        }
+    }
+
     fun rescheduleAll(ctx: Context) {
         if (!Prefs(ctx).familyEnabled) return
         val now = System.currentTimeMillis()
@@ -114,6 +151,7 @@ object FamilyNotify {
                 Log.e(TAG, "Failed to schedule family alert for ${member.pairId}", e)
             }
         }
+        scheduleDailyRollover(ctx)
     }
 
     fun showMissedAlert(ctx: Context, member: FamilyMember, label: String, scheduledAt: Long, delayMin: Int) {
@@ -178,6 +216,25 @@ class FamilyAlertReceiver : BroadcastReceiver() {
                 FamilyNotify.scheduleForMember(context, member, maxOf(now, alertAt + 1))
             } catch (e: Throwable) {
                 Log.e("FamilyAlertReceiver", "FamilyAlertReceiver failed for pair=$pairId", e)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** Pushes the new day's minimal dose slots at 00:05 even if the owner never opens the app. */
+class FamilyRolloverReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val prefs = Prefs(context)
+        if (!prefs.familyEnabled || prefs.familySharedPairIds.isEmpty()) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                FirebaseFamilySync.pushMyTodayStatusFromDb(context)
+                FamilyNotify.scheduleDailyRollover(context)
+            } catch (e: Throwable) {
+                Log.e("FamilyRolloverReceiver", "Daily rollover failed", e)
             } finally {
                 pending.finish()
             }

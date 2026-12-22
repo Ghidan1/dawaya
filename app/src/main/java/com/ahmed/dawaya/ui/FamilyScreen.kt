@@ -529,8 +529,8 @@ internal fun FamilyScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        if (ar) "أسماء عامة للجرعات (الجرعة 1، 2…)"
-                        else "Generic dose labels (Dose 1, 2…)",
+                        if (ar) "إخفاء أسماء الأدوية (الجرعة 1، 2…)"
+                        else "Hide med names (use Dose 1, 2…)",
                         fontSize = 13.sp,
                         color = Color.Gray,
                         modifier = Modifier.weight(1f)
@@ -715,11 +715,17 @@ private fun FamilyMemberCard(
     missedMin: Int,
     onUnlink: () -> Unit
 ) {
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val stale = isMemberTodayStale(member, today)
     val summary = summarizeMemberToday(member.doses, now, missedMin)
-    val updatedText = member.updatedAt?.let {
-        val t = Instant.ofEpochMilli(it).atZone(zone).format(fmt)
-        if (ar) "آخر تحديث $t" else "Updated $t"
-    } ?: (if (ar) "في انتظار التحديث" else "Waiting for update")
+    val updatedText = when {
+        stale -> if (ar) "آخر بيانات كانت ليوم ${member.todayDate}" else "Last synced for ${member.todayDate}"
+        member.updatedAt != null -> {
+            val t = Instant.ofEpochMilli(member.updatedAt).atZone(zone).format(fmt)
+            if (ar) "آخر تحديث $t" else "Updated $t"
+        }
+        else -> if (ar) "في انتظار التحديث" else "Waiting for update"
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -738,21 +744,32 @@ private fun FamilyMemberCard(
                 }
                 Box(
                     Modifier
-                        .background(softSurface(), RoundedCornerShape(999.dp))
+                        .background(if (stale) amberSurface() else softSurface(), RoundedCornerShape(999.dp))
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        if (summary.total == 0) (if (ar) "لا جرعات" else "No doses")
-                        else if (ar) "${summary.taken} / ${summary.total} اتاخدت"
-                        else "${summary.taken} / ${summary.total} taken",
-                        color = MaterialTheme.colorScheme.primary,
+                        when {
+                            stale -> if (ar) "بانتظار اليوم" else "Awaiting today"
+                            summary.total == 0 -> if (ar) "لا جرعات" else "No doses"
+                            ar -> "${summary.taken} / ${summary.total} اتاخدت"
+                            else -> "${summary.taken} / ${summary.total} taken"
+                        },
+                        color = if (stale) (if (dark) Amber else Color(0xFF9A6200)) else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
                 }
             }
 
-            if (member.doses.isNotEmpty()) {
+            if (stale) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (ar) "لسه ما وصلش تحديث اليوم الجديد من موبايل ${member.name}."
+                    else "Waiting for ${member.name}'s phone to sync today's doses.",
+                    color = Color.Gray,
+                    fontSize = 13.sp
+                )
+            } else if (member.doses.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 member.doses.forEach { dose ->
                     val state = familyDoseState(dose, now, missedMin)

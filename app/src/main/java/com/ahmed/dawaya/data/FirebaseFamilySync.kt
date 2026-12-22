@@ -132,7 +132,9 @@ object FirebaseFamilySync {
             batch.commit().await()
 
             prefs.familyDisplayName = cleanName
+            prefs.familyLastCode = pairingCode.code
             prefs.familySharedPairIds = prefs.familySharedPairIds + pairId
+            FamilyNotify.scheduleDailyRollover(ctx)
             FamilySyncResult.Ok(pairingCode)
         } catch (e: Throwable) {
             Log.e(TAG, "createPairingCode failed", e)
@@ -221,7 +223,9 @@ object FirebaseFamilySync {
                 }
             }
             if (deadPairs.isNotEmpty()) {
-                prefs.familySharedPairIds = prefs.familySharedPairIds - deadPairs
+                val remaining = prefs.familySharedPairIds - deadPairs
+                prefs.familySharedPairIds = remaining
+                if (remaining.isEmpty()) FamilyNotify.cancelDailyRollover(ctx)
             }
         } catch (e: Throwable) {
             Log.e(TAG, "pushMyTodayStatus failed", e)
@@ -328,6 +332,10 @@ object FirebaseFamilySync {
             val (auth, db) = ensureFirebase(ctx) ?: return
             ensureSignedIn(auth)
             db.collection(COL_PAIRS).document(pairId).delete().await()
+            // If no watched members and no shared pairs remain, clear local Firestore cache too.
+            if (FamilyStore.all(ctx).isEmpty() && Prefs(ctx).familySharedPairIds.isEmpty()) {
+                clearFirestoreCacheAndSignOut(auth, db, deleteAccount = false)
+            }
         } catch (e: Throwable) {
             Log.w(TAG, "Remote delete queued/failed for pair $pairId", e)
         }
@@ -337,44 +345,76 @@ object FirebaseFamilySync {
     suspend fun stopAllSharing(ctx: Context) {
         val prefs = Prefs(ctx)
         val pairIds = prefs.familySharedPairIds
+        val lastCode = prefs.familyLastCode
         prefs.familySharedPairIds = emptySet()
-        if (!prefs.familyEnabled || pairIds.isEmpty()) return
+        prefs.familyLastCode = ""
+        FamilyNotify.cancelDailyRollover(ctx)
+        if (!prefs.familyEnabled) return
         try {
             val (auth, db) = ensureFirebase(ctx) ?: return
             ensureSignedIn(auth)
+            if (lastCode.isNotBlank()) {
+                runCatching { db.collection(COL_CODES).document(lastCode).delete().await() }
+            }
             for (pairId in pairIds) {
                 runCatching { db.collection(COL_PAIRS).document(pairId).delete().await() }
+            }
+            if (FamilyStore.all(ctx).isEmpty()) {
+                clearFirestoreCacheAndSignOut(auth, db, deleteAccount = false)
             }
         } catch (e: Throwable) {
             Log.w(TAG, "stopAllSharing remote cleanup failed", e)
         }
     }
 
-    /** Opt out of Family completely: delete remote links, clear local cache, disable Firebase network. */
+    /** Opt out of Family completely: delete remote links, clear Firestore cache, and delete anonymous account. */
     suspend fun disableFamily(ctx: Context) {
         stopWatchingAll()
         val watchedIds = FamilyStore.all(ctx).map { it.pairId }
         val prefs = Prefs(ctx)
         val sharedIds = prefs.familySharedPairIds
+        val lastCode = prefs.familyLastCode
         if (prefs.familyEnabled) {
             try {
                 val pair = ensureFirebase(ctx)
                 if (pair != null) {
                     val (auth, db) = pair
                     runCatching { ensureSignedIn(auth) }
+                    if (lastCode.isNotBlank()) {
+                        runCatching { db.collection(COL_CODES).document(lastCode).delete().await() }
+                    }
                     for (id in watchedIds + sharedIds) {
                         runCatching { db.collection(COL_PAIRS).document(id).delete().await() }
                     }
-                    runCatching { db.disableNetwork().await() }
+                    clearFirestoreCacheAndSignOut(auth, db, deleteAccount = true)
                 }
             } catch (e: Throwable) {
                 Log.w(TAG, "disableFamily remote cleanup warning", e)
             }
         }
         watchedIds.forEach { FamilyNotify.cancelForMember(ctx, it) }
+        FamilyNotify.cancelDailyRollover(ctx)
         FamilyStore.clearAll(ctx)
         prefs.familySharedPairIds = emptySet()
+        prefs.familyLastCode = ""
         prefs.familyEnabled = false
+    }
+
+    private suspend fun clearFirestoreCacheAndSignOut(
+        auth: FirebaseAuth,
+        db: FirebaseFirestore,
+        deleteAccount: Boolean
+    ) {
+        runCatching { db.terminate().await() }
+        runCatching { db.clearPersistence().await() }
+        cacheConfigured = false
+        if (deleteAccount) {
+            try {
+                auth.currentUser?.delete()?.await()
+            } catch (_: Throwable) {
+                runCatching { auth.signOut() }
+            }
+        }
     }
 
     private fun dosesToMaps(doses: List<FamilyDoseSlot>): List<Map<String, Any>> =

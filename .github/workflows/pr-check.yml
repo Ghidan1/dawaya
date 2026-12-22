@@ -1,0 +1,26 @@
+name: PR Check (Test & Debug Build)
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: platform-tools platforms;android-34 platforms;android-35 build-tools;34.0.0
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.9
+      - name: Run unit tests and debug APK build (no signing secrets, no release)
+        run: gradle testDebugUnitTest assembleDebug --stacktrace

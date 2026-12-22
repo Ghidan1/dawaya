@@ -81,18 +81,29 @@ class FamilyLogicTest {
         val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = false, ar = false)
         val member = FamilyMember("pair-1", "uid-1", "Mom", start.toString(), slots, updatedAt = doses[0])
 
-        val alert30 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 30)
+        val alert30 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 30, zone = zone)
         assertEquals(doses[0] + 30 * 60_000L, alert30!!.alertAt)
 
-        val alert15 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 15)
+        val alert15 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 15, zone = zone)
         assertEquals(doses[0] + 15 * 60_000L, alert15!!.alertAt)
 
-        assertNull(nextFamilyMissedAlert(member, doses[0], delayMinutes = 0))
-        assertTrue(isFamilyDoseStillMissed(member, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30))
+        assertNull(nextFamilyMissedAlert(member, doses[0], delayMinutes = 0, zone = zone))
+        assertTrue(isFamilyDoseStillMissed(member, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30, zone))
 
         val takenSlots = slots.mapIndexed { i, d -> if (i == 0) d.copy(status = "TAKEN") else d }
         val takenMember = member.copy(doses = takenSlots)
-        assertFalse(isFamilyDoseStillMissed(takenMember, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30))
+        assertFalse(isFamilyDoseStillMissed(takenMember, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30, zone))
+    }
+
+    @Test fun staleTodayDateSuppressesAlerts() {
+        val med = sampleMed()
+        val doses = dosesForDate(med, start, zone)
+        val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = false, ar = false)
+        val yesterdayMember = FamilyMember("pair-1", "uid-1", "Mom", start.minusDays(1).toString(), slots, doses[0])
+        assertTrue(isMemberTodayStale(yesterdayMember, start))
+        assertFalse(isMemberTodayStale(yesterdayMember.copy(todayDate = start.toString()), start))
+        assertNull(nextFamilyMissedAlert(yesterdayMember, doses[0], delayMinutes = 30, zone = zone))
+        assertFalse(isFamilyDoseStillMissed(yesterdayMember, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30, zone))
     }
 
     @Test fun persistenceRoundTrip() {

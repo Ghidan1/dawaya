@@ -6,16 +6,50 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function validCodeFormat(c) {
+      return c is string && c.matches('^[2-9A-HJ-NP-Z]{3}-[2-9A-HJ-NP-Z]{3}$');
+    }
+
+    function validDateFormat(d) {
+      return d is string && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function validDose(d) {
+      return d is map
+        && d.keys().hasOnly(['slot', 'label', 'scheduledAt', 'effectiveAt', 'status'])
+        && d.slot is int && d.slot >= 1 && d.slot <= 24
+        && d.label is string && d.label.size() > 0 && d.label.size() <= 40
+        && d.scheduledAt is int && d.scheduledAt > 0
+        && d.effectiveAt is int && d.effectiveAt > 0
+        && d.status in ['PENDING', 'TAKEN', 'SKIPPED', 'SNOOZED'];
+    }
+
+    function validDoseAt(list, i) {
+      return i >= list.size() || validDose(list[i]);
+    }
+
+    function validDoses(list) {
+      return list is list
+        && list.size() <= 24
+        && validDoseAt(list, 0) && validDoseAt(list, 1) && validDoseAt(list, 2) && validDoseAt(list, 3)
+        && validDoseAt(list, 4) && validDoseAt(list, 5) && validDoseAt(list, 6) && validDoseAt(list, 7)
+        && validDoseAt(list, 8) && validDoseAt(list, 9) && validDoseAt(list, 10) && validDoseAt(list, 11)
+        && validDoseAt(list, 12) && validDoseAt(list, 13) && validDoseAt(list, 14) && validDoseAt(list, 15)
+        && validDoseAt(list, 16) && validDoseAt(list, 17) && validDoseAt(list, 18) && validDoseAt(list, 19)
+        && validDoseAt(list, 20) && validDoseAt(list, 21) && validDoseAt(list, 22) && validDoseAt(list, 23);
+    }
+
     // Short-lived 6-char pairing codes (10 min TTL).
     // Listing is denied to prevent enumerating active codes.
     match /pairing_codes/{code} {
       allow list: if false;
 
       // Signed-in anonymous user can look up a single exact code to redeem it.
-      allow get: if signedIn();
+      allow get: if signedIn() && validCodeFormat(code);
 
       // Owner creates an unclaimed code expiring within 15 minutes.
       allow create: if signedIn()
+        && validCodeFormat(code)
         && request.resource.data.keys().hasOnly([
             'pairId', 'ownerUid', 'ownerName', 'expiresAt', 'claimed', 'watcherUid'
           ])
@@ -25,6 +59,7 @@ service cloud.firestore {
         && request.resource.data.ownerName.size() <= 40
         && request.resource.data.pairId is string
         && request.resource.data.pairId.size() >= 16
+        && request.resource.data.pairId.size() <= 64
         && request.resource.data.claimed == false
         && request.resource.data.watcherUid == null
         && request.resource.data.expiresAt is timestamp
@@ -33,6 +68,7 @@ service cloud.firestore {
 
       // Watcher atomically claims an unclaimed, unexpired code (cannot claim own code).
       allow update: if signedIn()
+        && validCodeFormat(code)
         && resource.data.claimed == false
         && resource.data.watcherUid == null
         && request.time < resource.data.expiresAt
@@ -66,11 +102,11 @@ service cloud.firestore {
         && request.resource.data.ownerName is string
         && request.resource.data.ownerName.size() > 0
         && request.resource.data.ownerName.size() <= 40
-        && request.resource.data.code is string
-        && request.resource.data.todayDate is string
-        && request.resource.data.doses is list
-        && request.resource.data.doses.size() <= 50
-        && request.resource.data.updatedAt is int;
+        && validCodeFormat(request.resource.data.code)
+        && validDateFormat(request.resource.data.todayDate)
+        && validDoses(request.resource.data.doses)
+        && request.resource.data.updatedAt is int
+        && request.resource.data.updatedAt > 0;
 
       // Update is allowed in ONLY two cases:
       // 1) Watcher attaches themselves in the same atomic batch that claimed pairing_codes/{code}.
@@ -91,10 +127,10 @@ service cloud.firestore {
           && request.resource.data.ownerName is string
           && request.resource.data.ownerName.size() > 0
           && request.resource.data.ownerName.size() <= 40
-          && request.resource.data.todayDate is string
-          && request.resource.data.doses is list
-          && request.resource.data.doses.size() <= 50
+          && validDateFormat(request.resource.data.todayDate)
+          && validDoses(request.resource.data.doses)
           && request.resource.data.updatedAt is int
+          && request.resource.data.updatedAt > 0
         )
       );
 

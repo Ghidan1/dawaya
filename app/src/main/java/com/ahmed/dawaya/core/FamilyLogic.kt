@@ -101,7 +101,7 @@ fun buildMinimalTodayDoses(
     ar: Boolean
 ): List<FamilyDoseSlot> {
     val instances = doseInstances(meds, logs, today, today, zone)
-    return instances.take(50).mapIndexed { idx, dose ->
+    return instances.take(24).mapIndexed { idx, dose ->
         val slot = idx + 1
         val label = if (genericLabels) {
             if (ar) "الجرعة $slot" else "Dose $slot"
@@ -123,6 +123,10 @@ fun buildMinimalTodayDoses(
         )
     }
 }
+
+/** True when the synced snapshot is from a previous date (midnight rollover hasn't synced yet). */
+fun isMemberTodayStale(member: FamilyMember, today: LocalDate): Boolean =
+    member.todayDate.isNotBlank() && member.todayDate != today.toString()
 
 fun familyDoseState(dose: FamilyDoseSlot, now: Long, missedDelayMinutes: Int): FamilyDoseState {
     if (dose.taken) return FamilyDoseState.TAKEN
@@ -157,14 +161,17 @@ fun summarizeMemberToday(
 
 /**
  * Earliest upcoming missed-dose alert for [member] strictly after [now].
- * Returns null when [delayMinutes] <= 0 or no untaken/unskipped dose remains.
+ * Returns null when [delayMinutes] <= 0, member data is stale from another day, or no dose remains.
  */
 fun nextFamilyMissedAlert(
     member: FamilyMember,
     now: Long,
-    delayMinutes: Int
+    delayMinutes: Int,
+    zone: ZoneId = ZoneId.systemDefault()
 ): FamilyMissedAlert? {
     if (delayMinutes <= 0) return null
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (isMemberTodayStale(member, today)) return null
     val delayMs = delayMinutes * 60_000L
     return member.doses
         .filter { !it.taken && !it.skipped }
@@ -178,9 +185,12 @@ fun isFamilyDoseStillMissed(
     slot: Int,
     scheduledAt: Long,
     now: Long,
-    delayMinutes: Int
+    delayMinutes: Int,
+    zone: ZoneId = ZoneId.systemDefault()
 ): Boolean {
     if (delayMinutes <= 0) return false
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (isMemberTodayStale(member, today)) return false
     val dose = member.doses.firstOrNull { it.slot == slot && it.scheduledAt == scheduledAt }
         ?: member.doses.firstOrNull { it.scheduledAt == scheduledAt }
         ?: return false

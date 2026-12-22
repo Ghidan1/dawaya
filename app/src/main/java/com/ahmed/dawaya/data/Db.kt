@@ -130,6 +130,7 @@ class Prefs(ctx: Context) {
     var familyDisplayName: String get() = p.getString("fam_name", "") ?: ""; set(v) = p.edit().putString("fam_name", v).apply()
     var familyGenericLabels: Boolean get() = p.getBoolean("fam_generic", false); set(v) = p.edit().putBoolean("fam_generic", v).apply()
     var familyMissedMinutes: Int get() = p.getInt("fam_missed_min", 30); set(v) = p.edit().putInt("fam_missed_min", v).apply()
+    var familyLastCode: String get() = p.getString("fam_last_code", "") ?: ""; set(v) = p.edit().putString("fam_last_code", v).apply()
     var familySharedPairIds: Set<String>
         get() = (p.getStringSet("fam_shared_pairs", emptySet()) ?: emptySet()).toSet()
         set(v) = p.edit().putStringSet("fam_shared_pairs", v.toSet()).apply()
