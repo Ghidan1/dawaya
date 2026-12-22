@@ -82,12 +82,12 @@ val AmberSoft = Color(0xFFFFF3DF)
 val Ink = Color(0xFF1A2B36)
 
 @Composable
-private fun softSurface(): Color =
+internal fun softSurface(): Color =
     if (LocalDark.current) androidx.compose.ui.graphics.lerp(Color(0xFF16262F), LocalTheme.current.bright, 0.16f)
     else LocalTheme.current.soft
 
 @Composable
-private fun amberSurface(): Color =
+internal fun amberSurface(): Color =
     if (LocalDark.current) Color(0xFF2B2416)
     else AmberSoft
 
@@ -280,12 +280,13 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
                 val tabs = listOf(
                     "💊" to if (ar) "النهاردة" else "Today",
                     "📋" to if (ar) "أدويتي" else "My meds",
+                    "👨‍👩‍👧" to if (ar) "العائلة" else "Family",
                     "📈" to if (ar) "السجل" else "Log",
                     "⚙" to if (ar) "الإعدادات" else "Settings"
                 )
                 tabs.forEachIndexed { i, (icon, label) ->
                     NavigationBarItem(selected = tab == i, onClick = { tab = i },
-                        icon = { Text(icon, fontSize = 18.sp) }, label = { Text(label) })
+                        icon = { Text(icon, fontSize = 18.sp) }, label = { Text(label, maxLines = 1) })
                 }
             }
         },
@@ -305,7 +306,8 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
                 when (t) {
                     0 -> TodayScreen(ar, medItems, logItems, now, onAdd = { adding = true })
                     1 -> MedsScreen(ar, medItems, onEdit = { editing = it }, onAdd = { adding = true })
-                    2 -> LogScreen(ar, medItems, logItems, now)
+                    2 -> FamilyScreen(ar, now)
+                    3 -> LogScreen(ar, medItems, logItems, now)
                     else -> SettingsScreen(ar, onLang, dark, onDark, medItems, logItems, themeId, onTheme)
                 }
             }

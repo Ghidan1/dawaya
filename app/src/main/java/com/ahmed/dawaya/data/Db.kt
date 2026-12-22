@@ -125,4 +125,5 @@ class Prefs(ctx: Context) {
     var autoUpdate: Boolean get() = p.getBoolean("autoupd", true); set(v) = p.edit().putBoolean("autoupd", v).apply()
     var lastUpdateCheck: Long get() = p.getLong("updcheck", 0); set(v) = p.edit().putLong("updcheck", v).apply()
     var notifiedUpdate: String get() = p.getString("updnotified", "") ?: ""; set(v) = p.edit().putString("updnotified", v).apply()
+    var familyMissedMinutes: Int get() = p.getInt("fam_missed_min", 30); set(v) = p.edit().putInt("fam_missed_min", v).apply()
 }
