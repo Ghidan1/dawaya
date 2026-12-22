@@ -81,6 +81,16 @@ val Amber = Color(0xFFF0A63C)
 val AmberSoft = Color(0xFFFFF3DF)
 val Ink = Color(0xFF1A2B36)
 
+@Composable
+private fun softSurface(): Color =
+    if (LocalDark.current) androidx.compose.ui.graphics.lerp(Color(0xFF16262F), LocalTheme.current.bright, 0.16f)
+    else LocalTheme.current.soft
+
+@Composable
+private fun amberSurface(): Color =
+    if (LocalDark.current) Color(0xFF2B2416)
+    else AmberSoft
+
 private fun formLabel(form: DoseForm, ar: Boolean) = when (form) {
     DoseForm.TABLET -> if (ar) "قرص" else "tablet"
     DoseForm.HALF_TABLET -> if (ar) "نص قرص" else "half tablet"
@@ -227,7 +237,7 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
                         modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(10.dp))
                     Text("${downloading ?: 0}%", fontWeight = FontWeight.Bold,
-                        color = LocalTheme.current.primary)
+                        color = MaterialTheme.colorScheme.primary)
                     Text(if (ar) "استنى ثواني، وبعدها هيفتح التثبيت على طول"
                          else "A few seconds, then the installer opens", color = Color.Gray)
                 }
@@ -316,18 +326,18 @@ private fun TodayScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>
     val snoozeMin = Prefs(ctx).repeatMinutes.takeIf { it > 0 } ?: 15
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(if (ar) "جرعات النهاردة" else "Today's doses",
-            fontSize = 26.sp, fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+            fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM",
             if (ar) Locale("ar") else Locale.ENGLISH)), color = Color.Gray)
         if (adh != null) {
             Spacer(Modifier.height(10.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+            Card(colors = CardDefaults.cardColors(containerColor = softSurface()),
                 shape = RoundedCornerShape(16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(if (ar) "التزامك الأسبوع ده" else "This week's adherence")
                     Text("${(adh * 100).toInt()}%", fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp, color = LocalTheme.current.primary)
+                        fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -370,7 +380,7 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
     val dark = LocalDark.current
     val missed = dose.isMissed(now)
     val bg = when {
-        isNext -> if (dark) Color(0xFF2B2416) else AmberSoft
+        isNext -> amberSurface()
         missed -> if (dark) Color(0xFF2E1A1C) else Color(0xFFFDECEC)
         else -> MaterialTheme.colorScheme.surface
     }
@@ -388,9 +398,9 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(timeText(dose.effectiveAt, ar), fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     when {
-                        dose.taken -> Text(if (ar) "اتاخدت ✓" else "Taken ✓", color = LocalTheme.current.primary)
+                        dose.taken -> Text(if (ar) "اتاخدت ✓" else "Taken ✓", color = MaterialTheme.colorScheme.primary)
                         dose.skipped -> Text(if (ar) "اتخطت" else "Skipped", color = Color.Gray)
                         isNext -> Text(if (ar) "الجرعة الجاية" else "Next dose",
                             color = if (dark) Amber else Color(0xFF9A6200), fontWeight = FontWeight.Bold)
@@ -417,7 +427,7 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
             } else {
                 TextButton(onClick = onUndo) {
                     Text(if (ar) "↩ تراجع" else "↩ Undo",
-                        color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        color = if (dark) Color(0xFFF28B82) else Color(0xFFD32F2F), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
             }
         }
@@ -428,6 +438,7 @@ private fun DoseCard(ar: Boolean, dose: DoseInstance, now: Long, isNext: Boolean
 private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication) -> Unit, onAdd: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val dark = LocalDark.current
     var toDelete by remember { mutableStateOf<Medication?>(null) }
     toDelete?.let { med ->
         AlertDialog(onDismissRequest = { toDelete = null },
@@ -444,7 +455,8 @@ private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication)
                         DawayaWidget.refresh(ctx)
                     }
                     toDelete = null
-                }) { Text(if (ar) "حذف" else "Delete", color = Color(0xFFB3261E),
+                }) { Text(if (ar) "حذف" else "Delete",
+                        color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
                         fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
@@ -454,7 +466,7 @@ private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication)
     }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(if (ar) "أدويتي" else "My medications", fontSize = 26.sp,
-            fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(12.dp))
         if (meds.isEmpty()) {
             Text(if (ar) "مفيش أدوية لسه، دوس + وضيف أول دوا" else "No medications yet — tap +",
@@ -471,7 +483,7 @@ private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(med.name, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                             if (med.paused) Text(if (ar) "موقوف مؤقتًا" else "Paused",
-                                color = Color(0xFF9A6200), fontWeight = FontWeight.Bold)
+                                color = if (dark) Amber else Color(0xFF9A6200), fontWeight = FontWeight.Bold)
                         }
                         val schedule = if (med.scheduleType == ScheduleType.TIMES)
                             med.timesMinutes.sorted().joinToString(" · ") { minuteText(it, ar) }
@@ -481,7 +493,7 @@ private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication)
                             color = Color.Gray)
                         stockDaysDisplay(med)?.let { days ->
                             Text(if (ar) "المتبقي يكفي حوالي $days يوم" else "Stock lasts ~$days days",
-                                color = if (stockWarning(med)) Color(0xFFB3261E) else Color.Gray,
+                                color = if (stockWarning(med)) (if (dark) Color(0xFFF28B82) else Color(0xFFB3261E)) else Color.Gray,
                                 fontWeight = if (stockWarning(med)) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
@@ -502,6 +514,7 @@ private fun MedsScreen(ar: Boolean, meds: List<Medication>, onEdit: (Medication)
 
 @Composable
 private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, now: Long) {
+    val dark = LocalDark.current
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     val week = doseInstances(meds, logs, today.minusDays(6), today, zone)
@@ -518,17 +531,17 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
     }
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text(if (ar) "سجل الالتزام" else "Adherence log", fontSize = 26.sp,
-            fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text(if (ar) "آخر 7 أيام" else "Last 7 days", color = Color.Gray)
         Spacer(Modifier.height(14.dp))
         // Hero card: ring + encouragement + streak
-        Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+        Card(colors = CardDefaults.cardColors(containerColor = softSurface()),
             shape = RoundedCornerShape(22.dp)) {
             Row(Modifier.fillMaxWidth().padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-                    val ringColor = LocalTheme.current.primary
-                    val trackColor = ringColor.copy(alpha = 0.18f)
+                    val ringColor = MaterialTheme.colorScheme.primary
+                    val trackColor = ringColor.copy(alpha = if (dark) 0.25f else 0.18f)
                     Canvas(Modifier.fillMaxSize()) {
                         drawArc(trackColor, -90f, 360f, false,
                             style = androidx.compose.ui.graphics.drawscope.Stroke(26f))
@@ -538,7 +551,7 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
                     }
                     Text(if (adh == null) "—" else "${(adh * 100).toInt()}%",
                         fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                        color = LocalTheme.current.primary)
+                        color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
@@ -554,12 +567,14 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
                         color = Color.Gray)
                     if (streak > 0) {
                         Spacer(Modifier.height(10.dp))
-                        Box(Modifier.weight(1f).background(Color.White.copy(alpha = 0.75f),
+                        Box(Modifier.weight(1f).background(
+                                if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                else Color.White.copy(alpha = 0.75f),
                                 RoundedCornerShape(999.dp))
                             .padding(horizontal = 14.dp, vertical = 6.dp)) {
                             Text(if (ar) "🔥 سلسلة $streak يوم" else "🔥 $streak-day streak",
                                 fontWeight = FontWeight.Bold,
-                                color = LocalTheme.current.primary)
+                                color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -567,7 +582,7 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
         }
         Spacer(Modifier.height(20.dp))
         Text(if (ar) "الأسبوع ده" else "This week", fontSize = 19.sp,
-            fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(12.dp))
         // 7-day bars
         Row(Modifier.fillMaxWidth().height(170.dp),
@@ -580,10 +595,10 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
                 val pct = if (due.isEmpty()) null
                           else due.count { it.taken }.toDouble() / due.size
                 val barColor = when {
-                    pct == null -> Color(0xFFE3DDD5)
+                    pct == null -> if (dark) Color(0xFF2A3B46) else Color(0xFFE3DDD5)
                     pct >= 0.999 -> Color(0xFF2E8B6E)
                     pct >= 0.7 -> LocalTheme.current.bright
-                    else -> Color(0xFFD32F2F)
+                    else -> if (dark) Color(0xFFE57373) else Color(0xFFD32F2F)
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom) {
@@ -602,23 +617,23 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
         }
         Spacer(Modifier.height(20.dp))
         Text(if (ar) "حسب الدوا" else "By medication", fontSize = 19.sp,
-            fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(10.dp))
         meds.forEach { med ->
             val due = dueWeek.filter { it.med.id == med.id }
             val pct = if (due.isEmpty()) null
                       else due.count { it.taken }.toDouble() / due.size
             val barColor = when {
-                pct == null -> Color(0xFFE3DDD5)
+                pct == null -> if (dark) Color(0xFF566B78) else Color(0xFFE3DDD5)
                 pct >= 0.999 -> Color(0xFF2E8B6E)
                 pct >= 0.7 -> LocalTheme.current.bright
-                else -> Color(0xFFD32F2F)
+                else -> if (dark) Color(0xFFE57373) else Color(0xFFD32F2F)
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(med.name, Modifier.width(110.dp), maxLines = 1)
                 Box(Modifier.weight(1f).height(14.dp)
-                    .background(Color(0xFFEEE8E1), RoundedCornerShape(999.dp))) {
+                    .background(if (dark) Color(0xFF233440) else Color(0xFFEEE8E1), RoundedCornerShape(999.dp))) {
                     if (pct != null && pct > 0)
                         Box(Modifier.fillMaxWidth(pct.toFloat()).height(14.dp)
                             .background(barColor, RoundedCornerShape(999.dp)))
@@ -632,7 +647,7 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
         if (warnings.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             warnings.forEach { med ->
-                Card(colors = CardDefaults.cardColors(containerColor = AmberSoft),
+                Card(colors = CardDefaults.cardColors(containerColor = amberSurface()),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text("⚠ " + (if (ar)
@@ -707,7 +722,8 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
                         Notify.rescheduleAll(ctx)
                     }
                     onClose()
-                }) { Text(if (ar) "احذف" else "Delete", color = Color(0xFFB3261E)) }
+                }) { Text(if (ar) "احذف" else "Delete",
+                        color = if (LocalDark.current) Color(0xFFF28B82) else Color(0xFFB3261E)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
@@ -720,7 +736,7 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically) {
             Text(if (existing == null) (if (ar) "إضافة دوا" else "Add medication")
                  else (if (ar) "تعديل دوا" else "Edit medication"),
-                fontSize = 26.sp, fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+                fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             TextButton(onClick = onClose) { Text(if (ar) "إلغاء" else "Cancel") }
         }
         Text(if (ar) "خطوات بسيطة وخلاص" else "Simple steps, that's it", color = Color.Gray)
@@ -802,7 +818,8 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
                     }
                     if (times.size > 1) TextButton(onClick = {
                         times = times.filterIndexed { j, _ -> j != i }
-                    }) { Text(if (ar) "شيل" else "Remove", color = Color(0xFFB3261E)) }
+                    }) { Text(if (ar) "شيل" else "Remove",
+                            color = if (LocalDark.current) Color(0xFFF28B82) else Color(0xFFB3261E)) }
                 }
             }
             TextButton(onClick = { pickingTimeFor = -2 }) {
@@ -922,7 +939,8 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = { confirmDelete = true },
                 modifier = Modifier.fillMaxWidth().height(50.dp)) {
-                Text(if (ar) "حذف الدوا" else "Delete medication", color = Color(0xFFB3261E))
+                Text(if (ar) "حذف الدوا" else "Delete medication",
+                    color = if (LocalDark.current) Color(0xFFF28B82) else Color(0xFFB3261E))
             }
         }
         Spacer(Modifier.height(30.dp))
@@ -932,7 +950,7 @@ private fun MedEditor(ar: Boolean, existing: Medication?, onClose: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun chipColors() = FilterChipDefaults.filterChipColors(
-    selectedContainerColor = LocalTheme.current.soft, selectedLabelColor = LocalTheme.current.primary)
+    selectedContainerColor = softSurface(), selectedLabelColor = MaterialTheme.colorScheme.primary)
 
 @Composable
 private fun SectionCard(icon: String, title: String, summary: String,
@@ -945,7 +963,7 @@ private fun SectionCard(icon: String, title: String, summary: String,
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(Modifier.fillMaxWidth().clickable { onToggle() },
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).background(LocalTheme.current.soft, RoundedCornerShape(15.dp)),
+                Box(Modifier.size(46.dp).background(softSurface(), RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center) { Text(icon, fontSize = 22.sp) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -965,7 +983,7 @@ private fun SectionCard(icon: String, title: String, summary: String,
 @Composable
 private fun Label(text: String) {
     Spacer(Modifier.height(18.dp))
-    Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = LocalTheme.current.primary)
+    Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.primary)
     Spacer(Modifier.height(8.dp))
 }
 
@@ -1084,7 +1102,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
 
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text(if (ar) "الإعدادات" else "Settings", fontSize = 26.sp,
-            fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
@@ -1105,7 +1123,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             modifier = Modifier.fillMaxWidth().clickable { showThemes = true }) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).background(currentTheme.soft, RoundedCornerShape(12.dp)),
+                Box(Modifier.size(42.dp).background(softSurface(), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center) { Text("🎨", fontSize = 20.sp) }
                 Spacer(Modifier.width(12.dp))
                 Text(if (ar) "السمة" else "Theme", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -1155,7 +1173,8 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                                     Text(t.enName, color = Color.Gray, fontSize = 13.sp)
                                 }
                                 if (t.id == themeId)
-                                    Text("✓", color = t.primary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                                    Text("✓", color = if (LocalDark.current) t.bright else t.primary,
+                                        fontWeight = FontWeight.Bold, fontSize = 20.sp)
                             }
                         }
                     }
@@ -1179,7 +1198,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             modifier = Modifier.fillMaxWidth().clickable { showReminders = true }) {
             Row(Modifier.fillMaxWidth().padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).background(LocalTheme.current.soft, RoundedCornerShape(14.dp)),
+                Box(Modifier.size(44.dp).background(softSurface(), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center) { Text("🔔", fontSize = 21.sp) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -1197,13 +1216,13 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                     .verticalScroll(rememberScrollState())) {
                     Text(if (ar) "🔔 التنبيهات" else "🔔 Reminders", fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(18.dp))
                     // Flexible reminders: lead time, repeat interval, repeat count.
                     @Composable
                     fun ChoiceRow(title: String, options: List<Pair<Int, String>>, selected: Int,
                                   onPick: (Int) -> Unit) {
-                        Text(title, fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+                        Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1246,7 +1265,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                                 else "$it×" }, repCount) {
                             repCount = it; prefs.repeatCount = it
                         }
-                        Card(colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+                        Card(colors = CardDefaults.cardColors(containerColor = softSurface()),
                             shape = RoundedCornerShape(16.dp)) {
                             Text(if (ar)
                                 "مثال: جرعة 10:00" +
@@ -1258,7 +1277,8 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                                 (if (preMin > 0) ", reminded $preMin min before" else "") +
                                 ", repeated every $repMin min ×$repCount if no response. " +
                                 "Snooze postpones $repMin min.",
-                                Modifier.padding(14.dp), color = Color(0xFF33454F))
+                                Modifier.padding(14.dp),
+                                color = if (LocalDark.current) MaterialTheme.colorScheme.onSurface else Color(0xFF33454F))
                         }
                         Spacer(Modifier.height(16.dp))
                     }
@@ -1281,7 +1301,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         }
         Spacer(Modifier.height(18.dp))
         Text(if (ar) "عشان التنبيهات توصل في ميعادها على موبايلك:"
-             else "So reminders arrive on time:", fontWeight = FontWeight.Bold, color = LocalTheme.current.primary)
+             else "So reminders arrive on time:", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text(if (ar)
             "فعّل «التشغيل التلقائي» لدوايا وخلي البطارية «بدون قيود» من إعدادات الموبايل، واسمح بالتنبيهات الدقيقة. من غير كده النظام ممكن يأخر التنبيه أو يوقفه."
             else "Allow auto-start, set battery to unrestricted, and allow exact alarms, or the system may delay reminders.",
@@ -1291,7 +1311,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
         fun SegPair(leftIcon: String, leftLabel: String, onLeft: () -> Unit,
                     rightIcon: String, rightLabel: String, onRight: () -> Unit) {
             Card(shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+                colors = CardDefaults.cardColors(containerColor = softSurface()),
                 modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -1300,16 +1320,16 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                         Text(leftIcon, fontSize = 22.sp)
                         Spacer(Modifier.height(4.dp))
                         Text(leftLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            color = LocalTheme.current.primary)
+                            color = MaterialTheme.colorScheme.primary)
                     }
                     Box(Modifier.width(1.5.dp).fillMaxHeight(0.65f)
-                        .background(LocalTheme.current.primary.copy(alpha = 0.35f)))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
                     Column(Modifier.weight(1f).clickable { onRight() }.padding(vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(rightIcon, fontSize = 22.sp)
                         Spacer(Modifier.height(4.dp))
                         Text(rightLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            color = LocalTheme.current.primary)
+                            color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -1328,10 +1348,10 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             })
         Spacer(Modifier.height(22.dp))
         Text(if (ar) "النسخ الاحتياطي" else "Backup", fontWeight = FontWeight.Bold,
-            color = LocalTheme.current.primary)
+            color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
         Card(shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = LocalTheme.current.soft),
+            colors = CardDefaults.cardColors(containerColor = softSurface()),
             modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -1343,10 +1363,10 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                     Spacer(Modifier.height(4.dp))
                     Text(if (ar) "تصدير نسخة" else "Export",
                         fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = LocalTheme.current.primary)
+                        color = MaterialTheme.colorScheme.primary)
                 }
                 Box(Modifier.width(1.5.dp).fillMaxHeight(0.65f)
-                    .background(LocalTheme.current.primary.copy(alpha = 0.35f)))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
                 Column(Modifier.weight(1f).clickable {
                         importLauncher.launch(arrayOf("application/json", "text/plain"))
                     }.padding(vertical = 12.dp),
@@ -1355,7 +1375,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
                     Spacer(Modifier.height(4.dp))
                     Text(if (ar) "استيراد نسخة" else "Import",
                         fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = LocalTheme.current.primary)
+                        color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -1381,7 +1401,7 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             })
         message?.let {
             Spacer(Modifier.height(12.dp))
-            Text(it, color = LocalTheme.current.primary, fontWeight = FontWeight.Bold)
+            Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(26.dp))
         Text(if (ar)
