@@ -12,8 +12,8 @@ android {
         applicationId = "com.ahmed.dawaya"
         minSdk = 29
         targetSdk = 34
-        versionCode = 29
-        versionName = "1.4.9"
+        versionCode = System.getenv("DAWAYA_VERSION_CODE")?.toIntOrNull() ?: 29
+        versionName = System.getenv("DAWAYA_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.4.9"
     }
     // Fixed signing key (from CI secrets) so updates install over old versions.
     signingConfigs {
