@@ -55,5 +55,6 @@
         <receiver android:name=".notify.LowStockReceiver" android:exported="false" />
         <receiver android:name=".notify.FamilyAlertReceiver" android:exported="false" />
         <receiver android:name=".notify.FamilyRolloverReceiver" android:exported="false" />
+        <receiver android:name=".notify.FamilySummaryReceiver" android:exported="false" />
     </application>
 </manifest>

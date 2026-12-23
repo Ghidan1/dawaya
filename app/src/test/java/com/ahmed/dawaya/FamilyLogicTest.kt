@@ -106,6 +106,31 @@ class FamilyLogicTest {
         assertFalse(isFamilyDoseStillMissed(yesterdayMember, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30, zone))
     }
 
+    @Test fun dailySummaryTextFormattingAndSkipRules() {
+        val slots = listOf(
+            FamilyDoseSlot(1, "Med A", 1000L, 1000L, "TAKEN"),
+            FamilyDoseSlot(2, "Med B", 2000L, 2000L, "TAKEN"),
+            FamilyDoseSlot(3, "Med C", 3000L, 3000L, "TAKEN"),
+            FamilyDoseSlot(4, "Med D", 4000L, 4000L, "PENDING")
+        )
+        val omar = FamilyMember("pair-1", "uid-1", "عمر", start.toString(), slots, 4000L)
+        assertEquals("عمر خد 3 من 4 جرعات النهاردة", buildFamilyDailySummaryText(omar, start, ar = true))
+        assertEquals("عمر took 3 of 4 doses today", buildFamilyDailySummaryText(omar, start, ar = false))
+
+        // All taken
+        val allTaken = omar.copy(doses = slots.map { it.copy(status = "TAKEN") })
+        assertTrue(buildFamilyDailySummaryText(allTaken, start, ar = true)!!.contains("4 من 4"))
+        assertTrue(buildFamilyDailySummaryText(allTaken, start, ar = false)!!.contains("all 4 of 4"))
+
+        // Skipped when member has no doses today
+        val emptyToday = omar.copy(doses = emptyList())
+        assertNull(buildFamilyDailySummaryText(emptyToday, start, ar = true))
+
+        // Skipped when snapshot is stale from a previous day
+        val stale = omar.copy(todayDate = start.minusDays(1).toString())
+        assertNull(buildFamilyDailySummaryText(stale, start, ar = true))
+    }
+
     @Test fun persistenceRoundTrip() {
         val med = sampleMed()
         val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = true, ar = false)

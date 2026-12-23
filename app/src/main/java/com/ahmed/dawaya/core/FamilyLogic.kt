@@ -128,6 +128,23 @@ fun buildMinimalTodayDoses(
 fun isMemberTodayStale(member: FamilyMember, today: LocalDate): Boolean =
     member.todayDate.isNotBlank() && member.todayDate != today.toString()
 
+/**
+ * Calm daily summary text for one linked member, or null if skipped (no doses today or stale date).
+ */
+fun buildFamilyDailySummaryText(member: FamilyMember, today: LocalDate, ar: Boolean): String? {
+    if (isMemberTodayStale(member, today)) return null
+    val total = member.doses.size
+    if (total == 0) return null
+    val taken = member.doses.count { it.taken }
+    return if (ar) {
+        if (taken == total) "${member.name} خد كل جرعات النهاردة ($taken من $total) ✓"
+        else "${member.name} خد $taken من $total جرعات النهاردة"
+    } else {
+        if (taken == total) "${member.name} took all $taken of $total doses today ✓"
+        else "${member.name} took $taken of $total doses today"
+    }
+}
+
 fun familyDoseState(dose: FamilyDoseSlot, now: Long, missedDelayMinutes: Int): FamilyDoseState {
     if (dose.taken) return FamilyDoseState.TAKEN
     if (dose.skipped) return FamilyDoseState.SKIPPED

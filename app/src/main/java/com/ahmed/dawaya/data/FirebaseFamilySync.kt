@@ -176,6 +176,7 @@ object FirebaseFamilySync {
 
             FamilyStore.upsert(ctx, member)
             FamilyNotify.scheduleForMember(ctx, member)
+            FamilyNotify.scheduleDailySummary(ctx)
             attachListener(ctx, db, pairId)
             // Best-effort cleanup of the one-time pairing code.
             runCatching { codeRef.delete().await() }
@@ -327,6 +328,7 @@ object FirebaseFamilySync {
         removeListener(pairId)
         FamilyStore.remove(ctx, pairId)
         FamilyNotify.cancelForMember(ctx, pairId)
+        FamilyNotify.scheduleDailySummary(ctx)
         if (!Prefs(ctx).familyEnabled) return
         try {
             val (auth, db) = ensureFirebase(ctx) ?: return
@@ -394,6 +396,7 @@ object FirebaseFamilySync {
         }
         watchedIds.forEach { FamilyNotify.cancelForMember(ctx, it) }
         FamilyNotify.cancelDailyRollover(ctx)
+        FamilyNotify.cancelDailySummary(ctx)
         FamilyStore.clearAll(ctx)
         prefs.familySharedPairIds = emptySet()
         prefs.familyLastCode = ""

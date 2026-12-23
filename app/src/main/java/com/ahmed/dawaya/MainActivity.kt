@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         Notify.ensureChannel(this)
         if (Prefs(this).familyEnabled) {
             FamilyNotify.ensureChannel(this)
+            FamilyNotify.ensureSummaryChannel(this)
         }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)

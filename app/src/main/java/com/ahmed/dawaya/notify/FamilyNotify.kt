@@ -106,6 +106,90 @@ object FamilyNotify {
 
     private const val ROLLOVER_REQ_CODE = 709_999
     private const val ACTION_ROLLOVER = "com.ahmed.dawaya.FAMILY_ROLLOVER"
+    private const val SUMMARY_REQ_CODE = 710_000
+    const val CHANNEL_SUMMARY = "dawaya_family_summary"
+    const val ACTION_DAILY_SUMMARY = "com.ahmed.dawaya.FAMILY_DAILY_SUMMARY"
+
+    private fun summaryNotifIdFor(pairId: String): Int =
+        790_000 + (pairId.hashCode() and 0x7FFF)
+
+    private fun summaryPending(ctx: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            ctx,
+            SUMMARY_REQ_CODE,
+            Intent(ctx, FamilySummaryReceiver::class.java).setAction(ACTION_DAILY_SUMMARY),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    fun ensureSummaryChannel(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_SUMMARY) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_SUMMARY, "دوايا — ملخص العائلة", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Calm daily dose summary for linked family members"
+                }
+            )
+        }
+    }
+
+    fun cancelDailySummary(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        am.cancel(summaryPending(ctx))
+    }
+
+    /** Schedule one daily summary alarm at the user's chosen local time (default 21:00). */
+    fun scheduleDailySummary(ctx: Context) {
+        val prefs = Prefs(ctx)
+        if (!prefs.familyEnabled || !prefs.familyDailySummaryEnabled || FamilyStore.all(ctx).isEmpty()) {
+            cancelDailySummary(ctx)
+            return
+        }
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val minute = prefs.familyDailySummaryMinute
+        val zone = ZoneId.systemDefault()
+        val now = java.time.ZonedDateTime.now(zone)
+        var next = now.toLocalDate().atTime(minute / 60, minute % 60).atZone(zone)
+        if (!next.isAfter(now.plusMinutes(1))) next = next.plusDays(1)
+        val triggerAt = next.toInstant().toEpochMilli()
+        val pi = summaryPending(ctx)
+        try {
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            }
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        }
+    }
+
+    fun showDailySummary(ctx: Context, member: FamilyMember, body: String) {
+        ensureSummaryChannel(ctx)
+        val ar = Prefs(ctx).lang == "ar"
+        val title = if (ar) "ملخص العائلة اليومي" else "Daily family summary"
+        val open = PendingIntent.getActivity(
+            ctx,
+            summaryNotifIdFor(member.pairId),
+            Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(ctx, CHANNEL_SUMMARY)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            NotificationManagerCompat.from(ctx).notify(summaryNotifIdFor(member.pairId), notif)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Missing POST_NOTIFICATIONS permission for daily family summary")
+        }
+    }
 
     private fun rolloverPending(ctx: Context): PendingIntent =
         PendingIntent.getBroadcast(
@@ -152,6 +236,7 @@ object FamilyNotify {
             }
         }
         scheduleDailyRollover(ctx)
+        scheduleDailySummary(ctx)
     }
 
     fun showMissedAlert(ctx: Context, member: FamilyMember, label: String, scheduledAt: Long, delayMin: Int) {
@@ -235,6 +320,38 @@ class FamilyRolloverReceiver : BroadcastReceiver() {
                 FamilyNotify.scheduleDailyRollover(context)
             } catch (e: Throwable) {
                 Log.e("FamilyRolloverReceiver", "Daily rollover failed", e)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** Sends one calm daily summary notification per linked member from fresh Firestore status. */
+class FamilySummaryReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val prefs = Prefs(context)
+        if (!prefs.familyEnabled || !prefs.familyDailySummaryEnabled) return
+        FamilyNotify.scheduleDailySummary(context)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val ar = prefs.lang == "ar"
+                val today = java.time.LocalDate.now(ZoneId.systemDefault())
+                val linked = FamilyStore.all(context)
+                for (member in linked) {
+                    try {
+                        val fresh = FirebaseFamilySync.refreshMemberForAlert(context, member.pairId) ?: continue
+                        val text = com.ahmed.dawaya.core.buildFamilyDailySummaryText(fresh, today, ar)
+                        if (text != null) {
+                            FamilyNotify.showDailySummary(context, fresh, text)
+                        }
+                    } catch (e: Throwable) {
+                        Log.e("FamilySummaryReceiver", "Summary failed for pair=${member.pairId}", e)
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.e("FamilySummaryReceiver", "FamilySummaryReceiver failed", e)
             } finally {
                 pending.finish()
             }

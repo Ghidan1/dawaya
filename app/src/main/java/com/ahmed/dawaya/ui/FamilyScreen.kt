@@ -31,6 +31,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FamilyScreen(
     ar: Boolean,
@@ -53,6 +54,9 @@ internal fun FamilyScreen(
     var displayName by remember { mutableStateOf(prefs.familyDisplayName) }
     var genericLabels by remember { mutableStateOf(prefs.familyGenericLabels) }
     var missedMin by remember { mutableIntStateOf(prefs.familyMissedMinutes) }
+    var summaryEnabled by remember { mutableStateOf(prefs.familyDailySummaryEnabled) }
+    var summaryMinute by remember { mutableIntStateOf(prefs.familyDailySummaryMinute) }
+    var pickingSummaryTime by remember { mutableStateOf(false) }
 
     var activeCode by remember { mutableStateOf<PairingCode?>(null) }
     var codeClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -61,6 +65,28 @@ internal fun FamilyScreen(
     var toUnlink by remember { mutableStateOf<FamilyMember?>(null) }
     var confirmStopSharing by remember { mutableStateOf(false) }
     var confirmDisable by remember { mutableStateOf(false) }
+
+    if (pickingSummaryTime) {
+        val state = rememberTimePickerState(summaryMinute / 60, summaryMinute % 60, is24Hour = false)
+        AlertDialog(
+            onDismissRequest = { pickingSummaryTime = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val m = state.hour * 60 + state.minute
+                    summaryMinute = m
+                    prefs.familyDailySummaryMinute = m
+                    pickingSummaryTime = false
+                    scope.launch(Dispatchers.IO) { FamilyNotify.scheduleDailySummary(ctx) }
+                }) { Text(if (ar) "تمام" else "OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickingSummaryTime = false }) {
+                    Text(if (ar) "إلغاء" else "Cancel")
+                }
+            },
+            text = { TimePicker(state) }
+        )
+    }
 
     LaunchedEffect(enabled) {
         if (enabled) {
@@ -683,6 +709,67 @@ internal fun FamilyScreen(
                                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // 4) Calm daily family summary (default ON, 21:00 local time)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = softSurface()),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (ar) "🌙 ملخص العائلة اليومي" else "🌙 Daily family summary",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            if (ar) "إشعار واحد هادئ يوميًا لكل فرد مرتبط"
+                            else "One calm daily notification per linked member",
+                            color = Color.Gray,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Switch(
+                        checked = summaryEnabled,
+                        onCheckedChange = {
+                            summaryEnabled = it
+                            prefs.familyDailySummaryEnabled = it
+                            scope.launch(Dispatchers.IO) { FamilyNotify.scheduleDailySummary(ctx) }
+                        }
+                    )
+                }
+                if (summaryEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    val h = summaryMinute / 60
+                    val m = summaryMinute % 60
+                    val suffix = if (ar) (if (h < 12) "ص" else "م") else (if (h < 12) "AM" else "PM")
+                    val h12 = if (h % 12 == 0) 12 else h % 12
+                    val timeLabel = "%d:%02d %s".format(h12, m, suffix)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (ar) "ميعاد الملخص" else "Summary time",
+                            color = Color.Gray,
+                            fontSize = 14.sp
+                        )
+                        OutlinedButton(onClick = { pickingSummaryTime = true }) {
+                            Text("🕐 $timeLabel", fontSize = 15.sp)
                         }
                     }
                 }
