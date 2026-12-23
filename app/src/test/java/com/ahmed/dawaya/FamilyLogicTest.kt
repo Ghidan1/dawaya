@@ -134,12 +134,83 @@ class FamilyLogicTest {
     @Test fun persistenceRoundTrip() {
         val med = sampleMed()
         val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = true, ar = false)
-        val m = FamilyMember("pair-1", "uid-1", "Mom", start.toString(), slots, updatedAt = 12345L)
+        val m = FamilyMember(
+            "pair-1", "uid-1", "Mom", start.toString(), slots,
+            updatedAt = 12345L, ringConsent = true, ringDate = start.toString(), ringCount = 2
+        )
         val restored = familyMembersFromJson(familyMembersToJson(listOf(m)))
         assertEquals(1, restored.size)
         assertEquals("pair-1", restored[0].pairId)
         assertEquals("Mom", restored[0].name)
         assertEquals(2, restored[0].doses.size)
         assertEquals("Dose 1", restored[0].doses[0].label)
+        assertTrue(restored[0].ringConsent)
+        assertEquals(start.toString(), restored[0].ringDate)
+        assertEquals(2, restored[0].ringCount)
+    }
+
+    @Test fun ringNowMissedDoseAndDailyLimit() {
+        val med = sampleMed()
+        val doses = dosesForDate(med, start, zone)
+        val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = false, ar = false)
+        val member = FamilyMember(
+            "pair-1", "uid-1", "Mom", start.toString(), slots,
+            updatedAt = doses[0], ringConsent = true, ringDate = start.toString(), ringCount = 2
+        )
+
+        // Before missed delay: no missed dose -> Ring button hidden
+        assertNull(firstMissedDose(member, doses[0] + 10 * 60_000L, 30, zone))
+        // At missed delay: returns missed dose -> Ring button shown
+        val missed = firstMissedDose(member, doses[0] + 30 * 60_000L, 30, zone)
+        assertNotNull(missed)
+        assertEquals("Blood Pressure", missed!!.label)
+
+        // Daily limit enforcement
+        assertEquals(2, ringsUsedToday(member, start))
+        assertTrue(canRingMemberToday(member, start))
+        val atLimit = member.copy(ringCount = RING_DAILY_LIMIT)
+        assertFalse(canRingMemberToday(atLimit, start))
+        // Resets next day
+        assertEquals(0, ringsUsedToday(atLimit, start.plusDays(1)))
+        assertTrue(canRingMemberToday(atLimit, start.plusDays(1)))
+        // Blocked without consent
+        assertFalse(canRingMemberToday(member.copy(ringConsent = false), start))
+    }
+
+    @Test fun incomingRingGuardChecksConsentDedupeFreshnessAndLimit() {
+        val now = 1_700_000_000_000L
+        assertTrue(shouldTriggerIncomingRing(true, "req-1", "", now - 5_000L, now, 0))
+        // Consent off -> never ring
+        assertFalse(shouldTriggerIncomingRing(false, "req-1", "", now - 5_000L, now, 0))
+        // Duplicate ID -> never re-ring
+        assertFalse(shouldTriggerIncomingRing(true, "req-1", "req-1", now - 5_000L, now, 0))
+        // Stale request older than RING_MAX_AGE_MS -> ignore
+        assertFalse(shouldTriggerIncomingRing(true, "req-2", "req-1", now - RING_MAX_AGE_MS - 1_000L, now, 0))
+        // Daily limit reached -> block
+        assertFalse(shouldTriggerIncomingRing(true, "req-3", "req-1", now - 5_000L, now, RING_DAILY_LIMIT))
+    }
+
+    @Test fun oneLineMemberStatusAndRingLogsRoundTrip() {
+        val med = sampleMed()
+        val doses = dosesForDate(med, start, zone)
+        val logs = listOf(DoseLog(1, med.id, doses[0], DoseStatus.TAKEN, takenAt = doses[0]))
+        val slots = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = false, ar = false)
+        val member = FamilyMember("pair-1", "uid-1", "عمر", start.toString(), slots, updatedAt = doses[0])
+
+        val okAr = familyMemberOneLineStatus(member, doses[0] + 60_000L, 30, zone, ar = true)
+        assertEquals("خد 1 من 2 جرعات النهاردة", okAr)
+
+        val missedAr = familyMemberOneLineStatus(member, doses[1] + 30 * 60_000L, 30, zone, ar = true)
+        assertTrue(missedAr.contains("فاتت جرعة"))
+
+        val ringLog = listOf(
+            RingLogEntry("r1", "pair-1", "عمر", "Blood Pressure", 123456L, "SENT"),
+            RingLogEntry("r2", "pair-2", "أحمد", "الجرعة 1", 123999L, "RECEIVED")
+        )
+        val restoredLogs = ringLogsFromJson(ringLogsToJson(ringLog))
+        assertEquals(2, restoredLogs.size)
+        assertEquals("SENT", restoredLogs[0].direction)
+        assertEquals("RECEIVED", restoredLogs[1].direction)
+        assertEquals("أحمد", restoredLogs[1].peerName)
     }
 }

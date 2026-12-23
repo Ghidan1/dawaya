@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.ahmed.dawaya.core.*
 import com.ahmed.dawaya.notify.FamilyNotify
+import com.ahmed.dawaya.notify.RingAlarmActivity
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -24,15 +25,15 @@ import java.util.Date
 import java.util.UUID
 
 /**
- * Real Firebase Anonymous Auth + Cloud Firestore sync for Dawaya Family Phase 1.
+ * Real Firebase Anonymous Auth + Cloud Firestore sync for Dawaya Family.
  *
  * Privacy guarantees:
  * - FirebaseInitProvider is disabled in AndroidManifest.xml.
  * - FirebaseApp is NEVER initialized unless Prefs(ctx).familyEnabled == true.
  * - Non-Family users make zero Firebase network calls.
  * - Only today's minimal dose slots (slot, label/generic label, scheduledAt, effectiveAt, status,
- *   updatedAt) plus anonymous UID and chosen nickname are synced — never notes, stock, full
- *   history, phone numbers, emails, or accounts.
+ *   updatedAt) plus anonymous UID, chosen nickname, and optional Ring-now consent/request are
+ *   synced — never notes, stock, full history, phone numbers, emails, or accounts.
  */
 object FirebaseFamilySync {
     private const val TAG = "FirebaseFamilySync"
@@ -41,6 +42,7 @@ object FirebaseFamilySync {
 
     private val listenerLock = Any()
     private val listeners = mutableMapOf<String, ListenerRegistration>()
+    private val ringListeners = mutableMapOf<String, ListenerRegistration>()
     @Volatile private var cacheConfigured = false
 
     private fun ensureFirebase(ctx: Context): Pair<FirebaseAuth, FirebaseFirestore>? {
@@ -80,6 +82,7 @@ object FirebaseFamilySync {
             runCatching { db.enableNetwork().await() }
             val uid = ensureSignedIn(auth)
             startWatchingAll(ctx)
+            startListeningForRings(ctx)
             FamilySyncResult.Ok(uid)
         } catch (e: Throwable) {
             Log.e(TAG, "Enable Family failed", e)
@@ -123,7 +126,8 @@ object FirebaseFamilySync {
                 "code" to pairingCode.code,
                 "todayDate" to today.toString(),
                 "doses" to dosesToMaps(doses),
-                "updatedAt" to now
+                "updatedAt" to now,
+                "ringConsent" to prefs.familyRingConsent
             )
 
             val batch = db.batch()
@@ -135,6 +139,7 @@ object FirebaseFamilySync {
             prefs.familyLastCode = pairingCode.code
             prefs.familySharedPairIds = prefs.familySharedPairIds + pairId
             FamilyNotify.scheduleDailyRollover(ctx)
+            startListeningForRings(ctx)
             FamilySyncResult.Ok(pairingCode)
         } catch (e: Throwable) {
             Log.e(TAG, "createPairingCode failed", e)
@@ -207,7 +212,8 @@ object FirebaseFamilySync {
                 "ownerName" to name,
                 "todayDate" to today.toString(),
                 "doses" to dosesToMaps(doses),
-                "updatedAt" to now
+                "updatedAt" to now,
+                "ringConsent" to prefs.familyRingConsent
             )
             val deadPairs = mutableSetOf<String>()
             for (pairId in pairIds) {
@@ -224,6 +230,7 @@ object FirebaseFamilySync {
                 }
             }
             if (deadPairs.isNotEmpty()) {
+                deadPairs.forEach { removeRingListener(it) }
                 val remaining = prefs.familySharedPairIds - deadPairs
                 prefs.familySharedPairIds = remaining
                 if (remaining.isEmpty()) FamilyNotify.cancelDailyRollover(ctx)
@@ -300,6 +307,177 @@ object FirebaseFamilySync {
         }
     }
 
+    /** Explicitly enable or disable Ring-now consent on this phone and sync to shared pairs. */
+    suspend fun updateRingConsent(ctx: Context, enabled: Boolean) {
+        val prefs = Prefs(ctx)
+        prefs.familyRingConsent = enabled
+        if (!prefs.familyEnabled) return
+        if (enabled) {
+            RingAlarmActivity.ensureRingChannel(ctx)
+            startListeningForRings(ctx)
+        } else {
+            stopListeningForRings()
+        }
+        pushMyTodayStatusFromDb(ctx)
+    }
+
+    /**
+     * Send a Ring-now request to a linked family member who has a missed dose.
+     * Enforces consent and daily limit both client-side and in Firestore Security Rules.
+     */
+    suspend fun sendRingNow(
+        ctx: Context,
+        member: FamilyMember,
+        missedDose: FamilyDoseSlot,
+        watcherName: String,
+        ar: Boolean
+    ): FamilySyncResult<Unit> {
+        val prefs = Prefs(ctx)
+        if (!prefs.familyEnabled) return FamilySyncResult.NotEnabled
+        if (!member.ringConsent) return FamilySyncResult.Error("no_consent")
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val used = ringsUsedToday(member, today)
+        if (used >= RING_DAILY_LIMIT) return FamilySyncResult.Error("daily_limit")
+        return try {
+            val (auth, db) = ensureFirebase(ctx) ?: return FamilySyncResult.NotEnabled
+            val myUid = ensureSignedIn(auth)
+            val now = System.currentTimeMillis()
+            val todayStr = today.toString()
+            val nextCount = used + 1
+            val ringId = UUID.randomUUID().toString()
+            val cleanWatcher = watcherName.trim().take(40)
+                .ifEmpty { if (ar) "فرد العائلة" else "Family" }
+            val ringReq = mapOf(
+                "id" to ringId,
+                "byUid" to myUid,
+                "byName" to cleanWatcher,
+                "label" to missedDose.label.take(40),
+                "at" to now
+            )
+            db.collection(COL_PAIRS).document(member.pairId).update(
+                mapOf(
+                    "ringReq" to ringReq,
+                    "ringDate" to todayStr,
+                    "ringCount" to nextCount
+                )
+            ).await()
+            FamilyStore.appendRingLog(
+                ctx,
+                RingLogEntry(
+                    id = ringId,
+                    pairId = member.pairId,
+                    peerName = member.name,
+                    label = missedDose.label,
+                    at = now,
+                    direction = "SENT"
+                )
+            )
+            FamilyStore.upsert(ctx, member.copy(ringDate = todayStr, ringCount = nextCount))
+            FamilySyncResult.Ok(Unit)
+        } catch (e: FirebaseFirestoreException) {
+            Log.w(TAG, "sendRingNow rejected: ${e.code}")
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                FamilySyncResult.Error("permission_denied")
+            } else {
+                FamilySyncResult.Error(e.message ?: "Failed to ring")
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "sendRingNow failed", e)
+            FamilySyncResult.Error(e.message ?: "Failed to ring")
+        }
+    }
+
+    /** Listen for incoming Ring-now requests on pairs owned by this phone (only when consent is ON). */
+    fun startListeningForRings(ctx: Context) {
+        val prefs = Prefs(ctx)
+        if (!prefs.familyEnabled || !prefs.familyRingConsent) return
+        val pairIds = prefs.familySharedPairIds
+        if (pairIds.isEmpty()) return
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val (auth, db) = ensureFirebase(ctx) ?: return@launch
+                ensureSignedIn(auth)
+                pairIds.forEach { pairId ->
+                    attachRingListener(ctx, db, pairId)
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "startListeningForRings failed", e)
+            }
+        }
+    }
+
+    private fun attachRingListener(ctx: Context, db: FirebaseFirestore, pairId: String) {
+        val appCtx = ctx.applicationContext
+        synchronized(listenerLock) {
+            if (ringListeners.containsKey(pairId)) return
+            val reg = db.collection(COL_PAIRS).document(pairId)
+                .addSnapshotListener { snap, err ->
+                    if (err != null) {
+                        if (err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                            removeRingListener(pairId)
+                        }
+                        return@addSnapshotListener
+                    }
+                    if (snap == null || !snap.exists()) {
+                        removeRingListener(pairId)
+                        return@addSnapshotListener
+                    }
+                    val prefs = Prefs(appCtx)
+                    if (!prefs.familyEnabled || !prefs.familyRingConsent) return@addSnapshotListener
+                    @Suppress("UNCHECKED_CAST")
+                    val req = snap.get("ringReq") as? Map<String, Any?> ?: return@addSnapshotListener
+                    val id = (req["id"] as? String)?.trim().orEmpty()
+                    val byName = (req["byName"] as? String)?.trim().orEmpty()
+                        .ifEmpty { if (prefs.lang == "ar") "العائلة" else "Family" }
+                    val label = (req["label"] as? String)?.trim().orEmpty()
+                        .ifEmpty { if (prefs.lang == "ar") "جرعة فائتة" else "Missed dose" }
+                    val at = (req["at"] as? Number)?.toLong() ?: 0L
+                    val now = System.currentTimeMillis()
+                    val zone = ZoneId.systemDefault()
+                    val today = LocalDate.now(zone)
+                    val receivedToday = FamilyStore.receivedRingsToday(appCtx, today, zone)
+                    if (shouldTriggerIncomingRing(
+                            consentEnabled = prefs.familyRingConsent,
+                            reqId = id,
+                            lastHandledId = prefs.familyLastRingId,
+                            reqAt = at,
+                            now = now,
+                            receivedTodayCount = receivedToday
+                        )
+                    ) {
+                        prefs.familyLastRingId = id
+                        FamilyStore.appendRingLog(
+                            appCtx,
+                            RingLogEntry(
+                                id = id,
+                                pairId = pairId,
+                                peerName = byName,
+                                label = label,
+                                at = at,
+                                direction = "RECEIVED"
+                            )
+                        )
+                        RingAlarmActivity.launchFullScreenRing(appCtx, byName, label)
+                    }
+                }
+            ringListeners[pairId] = reg
+        }
+    }
+
+    private fun removeRingListener(pairId: String) {
+        synchronized(listenerLock) {
+            ringListeners.remove(pairId)?.remove()
+        }
+    }
+
+    fun stopListeningForRings() {
+        synchronized(listenerLock) {
+            ringListeners.values.forEach { it.remove() }
+            ringListeners.clear()
+        }
+    }
+
     /** Refresh a watched member from Firestore before firing a missed-dose alert. */
     suspend fun refreshMemberForAlert(ctx: Context, pairId: String): FamilyMember? {
         if (!Prefs(ctx).familyEnabled) return null
@@ -345,6 +523,7 @@ object FirebaseFamilySync {
 
     /** Stop sharing this phone's status and delete all remote pair documents it owns. */
     suspend fun stopAllSharing(ctx: Context) {
+        stopListeningForRings()
         val prefs = Prefs(ctx)
         val pairIds = prefs.familySharedPairIds
         val lastCode = prefs.familyLastCode
@@ -372,6 +551,7 @@ object FirebaseFamilySync {
     /** Opt out of Family completely: delete remote links, clear Firestore cache, and delete anonymous account. */
     suspend fun disableFamily(ctx: Context) {
         stopWatchingAll()
+        stopListeningForRings()
         val watchedIds = FamilyStore.all(ctx).map { it.pairId }
         val prefs = Prefs(ctx)
         val sharedIds = prefs.familySharedPairIds
@@ -400,6 +580,8 @@ object FirebaseFamilySync {
         FamilyStore.clearAll(ctx)
         prefs.familySharedPairIds = emptySet()
         prefs.familyLastCode = ""
+        prefs.familyRingConsent = false
+        prefs.familyLastRingId = ""
         prefs.familyEnabled = false
     }
 
@@ -438,6 +620,9 @@ object FirebaseFamilySync {
         if (name.isEmpty()) return null
         val todayDate = snap.getString("todayDate") ?: ""
         val updatedAt = snap.getLong("updatedAt")
+        val ringConsent = snap.getBoolean("ringConsent") ?: false
+        val ringDate = snap.getString("ringDate") ?: ""
+        val ringCount = (snap.getLong("ringCount")?.toInt() ?: 0).coerceAtLeast(0)
         @Suppress("UNCHECKED_CAST")
         val rawDoses = snap.get("doses") as? List<Map<String, Any?>> ?: emptyList()
         val doses = rawDoses.mapIndexedNotNull { idx, m ->
@@ -456,7 +641,10 @@ object FirebaseFamilySync {
             todayDate = todayDate,
             doses = doses,
             updatedAt = updatedAt,
-            state = FamilyConnectionState.CONNECTED
+            state = FamilyConnectionState.CONNECTED,
+            ringConsent = ringConsent,
+            ringDate = ringDate,
+            ringCount = ringCount
         )
     }
 }

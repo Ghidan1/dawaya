@@ -1,7 +1,10 @@
 package com.ahmed.dawaya.ui
 
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,9 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.ahmed.dawaya.core.*
 import com.ahmed.dawaya.data.FamilyStore
 import com.ahmed.dawaya.data.FirebaseFamilySync
@@ -27,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -44,12 +52,16 @@ internal fun FamilyScreen(
     val prefs = remember { Prefs(ctx) }
     val dark = LocalDark.current
     val zone = ZoneId.systemDefault()
+    val today = remember(now) { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() }
+    val nm = remember { ctx.getSystemService(NotificationManager::class.java) }
 
     var enabled by remember { mutableStateOf(prefs.familyEnabled) }
     var busy by remember { mutableStateOf(false) }
     var banner by remember { mutableStateOf<String?>(null) }
+    var ringingPairId by remember { mutableStateOf<String?>(null) }
 
     val members by FamilyStore.flow(ctx).collectAsState()
+    val ringLogs by FamilyStore.ringLogsFlow(ctx).collectAsState()
     var sharedCount by remember { mutableIntStateOf(prefs.familySharedPairIds.size) }
     var displayName by remember { mutableStateOf(prefs.familyDisplayName) }
     var genericLabels by remember { mutableStateOf(prefs.familyGenericLabels) }
@@ -57,6 +69,9 @@ internal fun FamilyScreen(
     var summaryEnabled by remember { mutableStateOf(prefs.familyDailySummaryEnabled) }
     var summaryMinute by remember { mutableIntStateOf(prefs.familyDailySummaryMinute) }
     var pickingSummaryTime by remember { mutableStateOf(false) }
+    var ringConsent by remember { mutableStateOf(prefs.familyRingConsent) }
+    var showRingConsentDialog by remember { mutableStateOf(false) }
+    var dndGranted by remember { mutableStateOf(nm?.isNotificationPolicyAccessGranted == true) }
 
     var activeCode by remember { mutableStateOf<PairingCode?>(null) }
     var codeClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -65,6 +80,18 @@ internal fun FamilyScreen(
     var toUnlink by remember { mutableStateOf<FamilyMember?>(null) }
     var confirmStopSharing by remember { mutableStateOf(false) }
     var confirmDisable by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                dndGranted = nm?.isNotificationPolicyAccessGranted == true
+                sharedCount = prefs.familySharedPairIds.size
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     if (pickingSummaryTime) {
         val state = rememberTimePickerState(summaryMinute / 60, summaryMinute % 60, is24Hour = false)
@@ -88,9 +115,49 @@ internal fun FamilyScreen(
         )
     }
 
+    if (showRingConsentDialog) {
+        AlertDialog(
+            onDismissRequest = { showRingConsentDialog = false },
+            title = { Text(if (ar) "السماح بالرنين عند فوات جرعة؟" else "Allow Ring-now for missed doses?") },
+            text = {
+                Text(
+                    if (ar)
+                        "لو وافقت، أفراد العائلة المرتبطين يقدروا يرنّوا على موبايلك بصوت عالي (حتى لو صامت أو اهتزاز) فقط لما تفوتك جرعة.\n" +
+                        "• بيتوقف تلقائيًا بعد $RING_AUTO_STOP_SECONDS ثانية.\n" +
+                        "• الحد الأقصى $RING_DAILY_LIMIT مرات في اليوم.\n" +
+                        "• تقدر تقفله في أي وقت."
+                    else
+                        "If you agree, linked family members can ring your phone loudly (even on silent or vibrate) ONLY when a dose is missed.\n" +
+                        "• Auto-stops after $RING_AUTO_STOP_SECONDS seconds.\n" +
+                        "• Limited to $RING_DAILY_LIMIT times per day.\n" +
+                        "• You can turn this off anytime."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRingConsentDialog = false
+                    ringConsent = true
+                    scope.launch(Dispatchers.IO) {
+                        FirebaseFamilySync.updateRingConsent(ctx, true)
+                    }
+                    banner = if (ar) "تم تفعيل استقبال الرنين على موبايلك ✓"
+                    else "Ring-now consent enabled on this phone ✓"
+                }) {
+                    Text(if (ar) "أوافق" else "I agree", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRingConsentDialog = false }) {
+                    Text(if (ar) "إلغاء" else "Cancel")
+                }
+            }
+        )
+    }
+
     LaunchedEffect(enabled) {
         if (enabled) {
             FirebaseFamilySync.startWatchingAll(ctx)
+            if (ringConsent) FirebaseFamilySync.startListeningForRings(ctx)
         }
     }
 
@@ -403,6 +470,7 @@ internal fun FamilyScreen(
                     scope.launch {
                         withContext(Dispatchers.IO) { FirebaseFamilySync.disableFamily(ctx) }
                         enabled = false
+                        ringConsent = false
                         sharedCount = 0
                         activeCode = null
                         busy = false
@@ -516,20 +584,109 @@ internal fun FamilyScreen(
             return@Column
         }
 
-        // 1) Pairing actions card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = softSurface()),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(14.dp)) {
-                Text(
-                    if (ar) "ربط موبايلين بكود مؤقت" else "Link two phones with a code",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.primary
+        // 1) Linked members: one calm card per member, one-line status, Ring button ONLY on missed dose
+        if (members.isEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("👨‍👩‍👧", fontSize = 34.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (ar) "مفيش أفراد مرتبطين لسه" else "No linked family members yet",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (ar) "اعمل كود على موبايل فرد العائلة واكتبه تحت في «إدخال كود»."
+                        else "Create a code on your family member's phone, then tap \"Enter code\" below.",
+                        color = Color.Gray,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        } else {
+            members.forEach { member ->
+                val missed = firstMissedDose(member, now, missedMin, zone)
+                val statusLine = familyMemberOneLineStatus(member, now, missedMin, zone, ar)
+                CalmFamilyMemberCard(
+                    ar = ar,
+                    dark = dark,
+                    member = member,
+                    statusLine = statusLine,
+                    missedDose = missed,
+                    ringing = ringingPairId == member.pairId,
+                    onRing = { dose ->
+                        if (!member.ringConsent) {
+                            banner = if (ar) "${member.name} لسه مفعّلش استقبال الرنين على موبايله"
+                            else "${member.name} hasn't enabled Ring-now consent on their phone yet"
+                            return@CalmFamilyMemberCard
+                        }
+                        if (!canRingMemberToday(member, today)) {
+                            banner = if (ar) "وصلت للحد اليومي للرنين ($RING_DAILY_LIMIT مرات النهاردة)"
+                            else "Daily ring limit reached ($RING_DAILY_LIMIT/day)"
+                            return@CalmFamilyMemberCard
+                        }
+                        ringingPairId = member.pairId
+                        banner = null
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                FirebaseFamilySync.sendRingNow(ctx, member, dose, displayName, ar)
+                            }
+                            ringingPairId = null
+                            when (res) {
+                                is FamilySyncResult.Ok -> {
+                                    banner = if (ar) "🔔 تم إرسال الرنين إلى ${member.name}"
+                                    else "🔔 Ring sent to ${member.name}"
+                                }
+                                is FamilySyncResult.Error -> {
+                                    banner = when (res.reason) {
+                                        "no_consent" -> if (ar) "${member.name} لسه مفعّلش استقبال الرنين" else "${member.name} hasn't enabled Ring-now"
+                                        "daily_limit" -> if (ar) "وصلت للحد اليومي للرنين ($RING_DAILY_LIMIT مرات)" else "Daily ring limit reached ($RING_DAILY_LIMIT/day)"
+                                        "permission_denied" -> if (ar) "تعذّر الرنين (اتأكد من موافقة ${member.name} والحد اليومي)" else "Ring blocked (check consent or daily limit)"
+                                        else -> if (ar) "تعذّر إرسال الرنين، اتأكد من الإنترنت" else "Could not send ring — check internet"
+                                    }
+                                }
+                                FamilySyncResult.NotEnabled -> {}
+                            }
+                        }
+                    },
+                    onUnlink = { toUnlink = member }
                 )
                 Spacer(Modifier.height(10.dp))
+            }
+        }
+
+        banner?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // 2) One calm settings section below: linking, missed-alert, daily summary, Ring-now consent & log
+        Card(
+            colors = CardDefaults.cardColors(containerColor = softSurface()),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    if (ar) "إعدادات العائلة والربط" else "Family & linking settings",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                // Linking actions
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {
@@ -593,89 +750,17 @@ internal fun FamilyScreen(
                         }
                     }
                 }
-            }
-        }
 
-        banner?.let {
-            Spacer(Modifier.height(10.dp))
-            Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color.Gray.copy(alpha = 0.2f))
 
-        Spacer(Modifier.height(18.dp))
-
-        // 2) Linked members today status
-        Text(
-            if (ar) "حالة جرعات النهاردة" else "Today's dose status",
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.height(8.dp))
-
-        if (members.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("👨‍👩‍👧", fontSize = 36.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        if (ar) "مفيش أفراد مرتبطين لسه" else "No linked family members yet",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (ar) "اعمل كود على موبايل فرد العائلة، واكتبه هنا في «إدخال كود»."
-                        else "Create a code on your family member's phone, then tap \"Enter code\" here.",
-                        color = Color.Gray,
-                        fontSize = 13.sp
-                    )
-                }
-            }
-        } else {
-            members.forEach { member ->
-                FamilyMemberCard(
-                    ar = ar,
-                    dark = dark,
-                    member = member,
-                    now = now,
-                    zone = zone,
-                    fmt = fmt,
-                    missedMin = missedMin,
-                    onUnlink = { toUnlink = member }
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // 3) Adjustable missed-dose alert delay (default 30 min)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = softSurface()),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(14.dp)) {
+                // Missed-dose alert delay
                 Text(
                     if (ar) "⏰ تنبيه لو جرعة فاتت" else "⏰ Missed-dose alert delay",
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (ar) "ينبهك بعد المدة دي من ميعاد الجرعة لو متاخدتش"
-                    else "Alerts you after this delay past due time if not taken",
-                    color = Color.Gray,
-                    fontSize = 13.sp
-                )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -712,18 +797,10 @@ internal fun FamilyScreen(
                         }
                     }
                 }
-            }
-        }
 
-        Spacer(Modifier.height(12.dp))
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color.Gray.copy(alpha = 0.2f))
 
-        // 4) Calm daily family summary (default ON, 21:00 local time)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = softSurface()),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(14.dp)) {
+                // Daily family summary
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -733,13 +810,14 @@ internal fun FamilyScreen(
                         Text(
                             if (ar) "🌙 ملخص العائلة اليومي" else "🌙 Daily family summary",
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             if (ar) "إشعار واحد هادئ يوميًا لكل فرد مرتبط"
                             else "One calm daily notification per linked member",
                             color = Color.Gray,
-                            fontSize = 13.sp
+                            fontSize = 12.sp
                         )
                     }
                     Switch(
@@ -752,7 +830,7 @@ internal fun FamilyScreen(
                     )
                 }
                 if (summaryEnabled) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     val h = summaryMinute / 60
                     val m = summaryMinute % 60
                     val suffix = if (ar) (if (h < 12) "ص" else "م") else (if (h < 12) "AM" else "PM")
@@ -766,11 +844,106 @@ internal fun FamilyScreen(
                         Text(
                             if (ar) "ميعاد الملخص" else "Summary time",
                             color = Color.Gray,
-                            fontSize = 14.sp
+                            fontSize = 13.sp
                         )
                         OutlinedButton(onClick = { pickingSummaryTime = true }) {
-                            Text("🕐 $timeLabel", fontSize = 15.sp)
+                            Text("🕐 $timeLabel", fontSize = 14.sp)
                         }
+                    }
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color.Gray.copy(alpha = 0.2f))
+
+                // Ring-now consent & DND bypass (member side)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (ar) "🔔 السماح بالرنين على موبايلي" else "🔔 Allow Ring-now on this phone",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            if (ar) "يرن بصوت عالي لو فاتتني جرعة (حد أقصى $RING_DAILY_LIMIT/يوم، يتوقف بعد ${RING_AUTO_STOP_SECONDS}ث)"
+                            else "Loud missed-dose ring (max $RING_DAILY_LIMIT/day, auto-stops after ${RING_AUTO_STOP_SECONDS}s)",
+                            color = Color.Gray,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = ringConsent,
+                        onCheckedChange = { wantOn ->
+                            if (wantOn) {
+                                showRingConsentDialog = true
+                            } else {
+                                ringConsent = false
+                                scope.launch(Dispatchers.IO) {
+                                    FirebaseFamilySync.updateRingConsent(ctx, false)
+                                }
+                            }
+                        }
+                    )
+                }
+                if (ringConsent) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (dndGranted) {
+                                if (ar) "تجاوز وضع عدم الإزعاج مفعّل ✓" else "Do-Not-Disturb bypass granted ✓"
+                            } else {
+                                if (ar) "فعّل تجاوز «عدم الإزعاج» للرنين الصامت" else "Grant Do-Not-Disturb bypass for silent ring"
+                            },
+                            color = if (dndGranted) Color(0xFF2E8B6E) else Color.Gray,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!dndGranted) {
+                            TextButton(onClick = {
+                                runCatching {
+                                    ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                                }
+                            }) {
+                                Text(if (ar) "فتح الإعدادات" else "Open settings", fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Compact Ring-now log (shown only when there are entries)
+                if (ringLogs.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color.Gray.copy(alpha = 0.2f))
+                    Text(
+                        if (ar) "سجل الرنين" else "Ring log",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    ringLogs.take(5).forEach { entry ->
+                        val t = Instant.ofEpochMilli(entry.at).atZone(zone).format(fmt)
+                        val text = if (entry.direction == "SENT") {
+                            if (ar) "رنّيت على ${entry.peerName} (${entry.label}) · $t"
+                            else "Rang ${entry.peerName} (${entry.label}) · $t"
+                        } else {
+                            if (ar) "${entry.peerName} رنّ عليك (${entry.label}) · $t"
+                            else "${entry.peerName} rang you (${entry.label}) · $t"
+                        }
+                        Text(
+                            text,
+                            color = Color.Gray,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
                     }
                 }
             }
@@ -792,114 +965,76 @@ internal fun FamilyScreen(
 }
 
 @Composable
-private fun FamilyMemberCard(
+private fun CalmFamilyMemberCard(
     ar: Boolean,
     dark: Boolean,
     member: FamilyMember,
-    now: Long,
-    zone: ZoneId,
-    fmt: DateTimeFormatter,
-    missedMin: Int,
+    statusLine: String,
+    missedDose: FamilyDoseSlot?,
+    ringing: Boolean,
+    onRing: (FamilyDoseSlot) -> Unit,
     onUnlink: () -> Unit
 ) {
-    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val stale = isMemberTodayStale(member, today)
-    val summary = summarizeMemberToday(member.doses, now, missedMin)
-    val updatedText = when {
-        stale -> if (ar) "آخر بيانات كانت ليوم ${member.todayDate}" else "Last synced for ${member.todayDate}"
-        member.updatedAt != null -> {
-            val t = Instant.ofEpochMilli(member.updatedAt).atZone(zone).format(fmt)
-            if (ar) "آخر تحديث $t" else "Updated $t"
-        }
-        else -> if (ar) "في انتظار التحديث" else "Waiting for update"
+    val cardBg = if (missedDose != null) amberSurface() else MaterialTheme.colorScheme.surface
+    val statusColor = if (missedDose != null) {
+        if (dark) Color(0xFFFFB74D) else Color(0xFFB45309)
+    } else {
+        Color.Gray
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(member.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(updatedText, color = Color.Gray, fontSize = 12.sp)
+                Text(
+                    member.name,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onUnlink,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(if (ar) "فك الربط" else "Unlink", color = Color.Gray, fontSize = 12.sp)
                 }
-                Box(
-                    Modifier
-                        .background(if (stale) amberSurface() else softSurface(), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
+            }
+            Text(
+                statusLine,
+                color = statusColor,
+                fontSize = 14.sp,
+                fontWeight = if (missedDose != null) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            // Ring button appears ONLY when a dose is missed
+            if (missedDose != null) {
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    enabled = !ringing,
+                    onClick = { onRing(missedDose) },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (dark) Color(0xFFD97706) else Color(0xFFB45309),
+                        contentColor = Color.White
+                    )
                 ) {
                     Text(
-                        when {
-                            stale -> if (ar) "بانتظار اليوم" else "Awaiting today"
-                            summary.total == 0 -> if (ar) "لا جرعات" else "No doses"
-                            ar -> "${summary.taken} / ${summary.total} اتاخدت"
-                            else -> "${summary.taken} / ${summary.total} taken"
-                        },
-                        color = if (stale) (if (dark) Amber else Color(0xFF9A6200)) else MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                }
-            }
-
-            if (stale) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (ar) "لسه ما وصلش تحديث اليوم الجديد من موبايل ${member.name}."
-                    else "Waiting for ${member.name}'s phone to sync today's doses.",
-                    color = Color.Gray,
-                    fontSize = 13.sp
-                )
-            } else if (member.doses.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                member.doses.forEach { dose ->
-                    val state = familyDoseState(dose, now, missedMin)
-                    val (statusText, statusColor) = when (state) {
-                        FamilyDoseState.TAKEN ->
-                            (if (ar) "اتاخدت ✓" else "Taken ✓") to Color(0xFF2E8B6E)
-                        FamilyDoseState.SKIPPED ->
-                            (if (ar) "اتخطت" else "Skipped") to Color.Gray
-                        FamilyDoseState.MISSED_OVERDUE ->
-                            (if (ar) "فاتت" else "Missed") to (if (dark) Color(0xFFF28B82) else Color(0xFFB3261E))
-                        FamilyDoseState.DUE ->
-                            (if (ar) "مستحقة" else "Due") to (if (dark) Amber else Color(0xFF9A6200))
-                        FamilyDoseState.UPCOMING ->
-                            (if (ar) "قادمة" else "Upcoming") to MaterialTheme.colorScheme.primary
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            dose.label,
-                            modifier = Modifier.weight(1f),
-                            fontWeight = FontWeight.Medium,
-                            color = if (dose.taken) Color.Gray else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            Instant.ofEpochMilli(dose.effectiveAt).atZone(zone).format(fmt),
-                            color = Color.Gray,
-                            fontSize = 13.sp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(statusText, color = statusColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-            }
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onUnlink) {
-                    Text(
-                        if (ar) "فك الربط" else "Unlink",
-                        color = if (dark) Color(0xFFF28B82) else Color(0xFFB3261E),
-                        fontSize = 14.sp
+                        if (ringing) (if (ar) "جاري الإرسال…" else "Ringing…")
+                        else (if (ar) "🔔 رنّ الآن" else "🔔 Ring now"),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
