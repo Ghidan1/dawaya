@@ -226,13 +226,51 @@ fun shouldTriggerIncomingRing(
     return age in -60_000L..RING_MAX_AGE_MS
 }
 
-/** Calm single-line status for one linked member card. */
+enum class FamilyMemberBadge { MISSED, ON_TRACK, DONE, NO_DOSES, STALE }
+
+/** Status chip classification for a linked member's profile card. */
+fun familyMemberBadge(
+    member: FamilyMember,
+    now: Long,
+    missedDelayMinutes: Int,
+    zone: ZoneId = ZoneId.systemDefault()
+): FamilyMemberBadge {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (isMemberTodayStale(member, today)) return FamilyMemberBadge.STALE
+    if (member.doses.isEmpty()) return FamilyMemberBadge.NO_DOSES
+    if (firstMissedDose(member, now, missedDelayMinutes, zone) != null) return FamilyMemberBadge.MISSED
+    val effectiveDelay = if (missedDelayMinutes > 0) missedDelayMinutes else 30
+    val summary = summarizeMemberToday(member.doses, now, effectiveDelay)
+    return if (summary.taken + summary.skipped >= summary.total) FamilyMemberBadge.DONE
+    else FamilyMemberBadge.ON_TRACK
+}
+
+/** Earliest remaining (due or upcoming) dose for [member] today, or null if none or stale. */
+fun nextUpcomingOrDueDose(
+    member: FamilyMember,
+    now: Long,
+    missedDelayMinutes: Int,
+    zone: ZoneId = ZoneId.systemDefault()
+): FamilyDoseSlot? {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (isMemberTodayStale(member, today)) return null
+    val effectiveDelay = if (missedDelayMinutes > 0) missedDelayMinutes else 30
+    return member.doses
+        .filter {
+            val st = familyDoseState(it, now, effectiveDelay)
+            st == FamilyDoseState.DUE || st == FamilyDoseState.UPCOMING
+        }
+        .minByOrNull { it.effectiveAt }
+}
+
+/** Calm single-line status for one linked member profile card (taken count + next dose time). */
 fun familyMemberOneLineStatus(
     member: FamilyMember,
     now: Long,
     missedDelayMinutes: Int,
     zone: ZoneId,
-    ar: Boolean
+    ar: Boolean,
+    nextTimeFormatted: String? = null
 ): String {
     val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     if (isMemberTodayStale(member, today)) {
@@ -247,8 +285,12 @@ fun familyMemberOneLineStatus(
     return when {
         missed != null -> if (ar) "فاتت جرعة «${missed.label}» · ${summary.taken} من ${summary.total} اتاخدت"
                           else "Missed ${missed.label} · ${summary.taken}/${summary.total} taken"
-        summary.taken == summary.total -> if (ar) "خلص كل جرعات النهاردة (${summary.taken}/${summary.total}) ✓"
-                                          else "All ${summary.taken}/${summary.total} doses taken today ✓"
+        summary.taken + summary.skipped >= summary.total ->
+            if (ar) "خلص ${summary.taken} من ${summary.total} النهاردة ✓"
+            else "All ${summary.taken} of ${summary.total} taken today ✓"
+        !nextTimeFormatted.isNullOrBlank() ->
+            if (ar) "خد ${summary.taken} من ${summary.total} · الجاية $nextTimeFormatted"
+            else "${summary.taken} of ${summary.total} taken · Next $nextTimeFormatted"
         else -> if (ar) "خد ${summary.taken} من ${summary.total} جرعات النهاردة"
                 else "${summary.taken} of ${summary.total} doses taken today"
     }

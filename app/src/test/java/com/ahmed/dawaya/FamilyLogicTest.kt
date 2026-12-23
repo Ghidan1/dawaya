@@ -200,8 +200,22 @@ class FamilyLogicTest {
         val okAr = familyMemberOneLineStatus(member, doses[0] + 60_000L, 30, zone, ar = true)
         assertEquals("خد 1 من 2 جرعات النهاردة", okAr)
 
+        val okWithNextAr = familyMemberOneLineStatus(member, doses[0] + 60_000L, 30, zone, ar = true, nextTimeFormatted = "8:00 م")
+        assertEquals("خد 1 من 2 · الجاية 8:00 م", okWithNextAr)
+        assertEquals(FamilyMemberBadge.ON_TRACK, familyMemberBadge(member, doses[0] + 60_000L, 30, zone))
+        assertEquals(slots[1], nextUpcomingOrDueDose(member, doses[0] + 60_000L, 30, zone))
+
         val missedAr = familyMemberOneLineStatus(member, doses[1] + 30 * 60_000L, 30, zone, ar = true)
         assertTrue(missedAr.contains("فاتت جرعة"))
+        assertEquals(FamilyMemberBadge.MISSED, familyMemberBadge(member, doses[1] + 30 * 60_000L, 30, zone))
+
+        val allTaken = member.copy(doses = slots.map { it.copy(status = "TAKEN") })
+        assertEquals(FamilyMemberBadge.DONE, familyMemberBadge(allTaken, doses[1], 30, zone))
+        assertNull(nextUpcomingOrDueDose(allTaken, doses[1], 30, zone))
+
+        val noDoses = member.copy(doses = emptyList())
+        assertEquals(FamilyMemberBadge.NO_DOSES, familyMemberBadge(noDoses, doses[0], 30, zone))
+        assertEquals("مفيش جرعات النهاردة", familyMemberOneLineStatus(noDoses, doses[0], 30, zone, ar = true))
 
         val ringLog = listOf(
             RingLogEntry("r1", "pair-1", "عمر", "Blood Pressure", 123456L, "SENT"),
