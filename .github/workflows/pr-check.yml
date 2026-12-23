@@ -32,11 +32,9 @@ jobs:
           else
             echo "No signing secret available (fork PR); building unsigned/debug-key APK."
           fi
-      - name: Run unit tests and build shrunk signed test APK (no release)
+      - name: Run unit tests and build shrunk signed APK (no release)
         env:
           DAWAYA_KEYSTORE_PASSWORD: ${{ secrets.DAWAYA_KEYSTORE_PASSWORD }}
-          DAWAYA_VERSION_CODE: "30"
-          DAWAYA_VERSION_NAME: "1.4.9-family-test"
         run: gradle testDebugUnitTest assembleDebug --stacktrace
       - name: Verify test APK (versionCode, alignment, signing cert)
         run: |
