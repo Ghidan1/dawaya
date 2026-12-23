@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "176826628707",
+    "project_id": "dawaya-family",
+    "storage_bucket": "dawaya-family.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:176826628707:android:59e4ffa80b006df8641656",
+        "android_client_info": {
+          "package_name": "com.ahmed.dawaya"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCJANz_O7Jb7zaCiiq_l_l-M0BrtGkPgOs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

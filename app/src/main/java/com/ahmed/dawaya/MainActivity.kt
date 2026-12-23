@@ -22,7 +22,9 @@ import java.time.LocalDate
 import com.ahmed.dawaya.data.DawayaDb
 import com.ahmed.dawaya.data.Prefs
 import com.ahmed.dawaya.core.DoseInstance
+import com.ahmed.dawaya.data.FirebaseFamilySync
 import com.ahmed.dawaya.notify.DoseActions
+import com.ahmed.dawaya.notify.FamilyNotify
 import com.ahmed.dawaya.notify.Notify
 import com.ahmed.dawaya.ui.DawayaApp
 import kotlinx.coroutines.CoroutineScope
@@ -37,13 +39,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Notify.ensureChannel(this)
+        if (Prefs(this).familyEnabled) {
+            FamilyNotify.ensureChannel(this)
+            FamilyNotify.ensureSummaryChannel(this)
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
         }
         CoroutineScope(Dispatchers.IO).launch {
-            try { Notify.rescheduleAll(applicationContext) }
+            try {
+                Notify.rescheduleAll(applicationContext)
+                if (Prefs(applicationContext).familyEnabled) {
+                    FamilyNotify.rescheduleAll(applicationContext)
+                    FirebaseFamilySync.startWatchingAll(applicationContext)
+                }
+            }
             catch (e: Throwable) { Log.e("MainActivity", "Failed to reschedule alarms", e) }
         }
         setContent { DawayaApp() }

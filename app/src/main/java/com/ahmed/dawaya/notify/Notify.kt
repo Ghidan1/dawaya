@@ -131,8 +131,9 @@ object Notify {
     suspend fun rescheduleAll(ctx: Context, minAfterByMed: Map<Long, Long> = emptyMap()) {
         val dao = DawayaDb.get(ctx).dao()
         val logs = dao.allLogs().map { it.toItem() }
+        val meds = dao.allMeds().map { it.toItem() }
         val now = System.currentTimeMillis()
-        dao.allMeds().map { it.toItem() }.forEach { med ->
+        meds.forEach { med ->
             try {
                 val after = maxOf(now, minAfterByMed[med.id] ?: now)
                 scheduleMed(ctx, med, logs, after)
@@ -141,6 +142,10 @@ object Notify {
             }
         }
         DawayaWidget.refresh(ctx)
+        val prefs = Prefs(ctx)
+        if (prefs.familyEnabled && prefs.familySharedPairIds.isNotEmpty()) {
+            com.ahmed.dawaya.data.FirebaseFamilySync.pushMyTodayStatus(ctx, meds, logs)
+        }
     }
 
     private fun notifId(medId: Long, at: Long, kind: Int = 0): Int =
@@ -284,6 +289,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 Notify.rescheduleAll(context)
+                FamilyNotify.rescheduleAll(context)
                 scheduleDailyUpdateCheck(context)
                 scheduleFriendlyReminder(context)
                 scheduleLowStockCheck(context)

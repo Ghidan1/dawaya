@@ -1,0 +1,145 @@
+package com.ahmed.dawaya
+
+import com.ahmed.dawaya.core.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Random
+
+class FamilyLogicTest {
+    private val zone = ZoneId.of("Africa/Cairo")
+    private val start = LocalDate.of(2026, 12, 22)
+
+    private fun sampleMed(id: Long = 1) = Medication(
+        id = id,
+        name = "Blood Pressure",
+        amount = 1.0,
+        scheduleType = ScheduleType.TIMES,
+        timesMinutes = listOf(8 * 60, 20 * 60),
+        startEpochDay = start.toEpochDay(),
+        note = "private doctor note",
+        stockRemaining = 10.0
+    )
+
+    @Test fun pairingCodeFormatExpiryAndNormalization() {
+        val t0 = 1_000_000L
+        val code = generatePairingCode(pairId = "pair-1", now = t0, random = Random(7))
+        assertTrue(code.code.matches(Regex("[2-9A-HJ-NP-Z]{3}-[2-9A-HJ-NP-Z]{3}")))
+        assertFalse(code.isExpired(t0 + PAIRING_CODE_TTL_MS - 1))
+        assertTrue(code.isExpired(t0 + PAIRING_CODE_TTL_MS))
+        assertEquals(600L, code.remainingSeconds(t0))
+        assertEquals(0L, code.remainingSeconds(t0 + PAIRING_CODE_TTL_MS + 5000))
+
+        assertEquals(code.code, normalizePairingCode(code.code.lowercase().replace("-", " ")))
+        assertNull(normalizePairingCode("ABC-12"))
+        assertNull(normalizePairingCode("000-OOO"))
+    }
+
+    @Test fun minimalTodayDosesRespectsGenericLabelsAndStripsPrivateData() {
+        val med = sampleMed()
+        val doses = dosesForDate(med, start, zone)
+        val logs = listOf(DoseLog(1, med.id, doses[0], DoseStatus.TAKEN, takenAt = doses[0]))
+
+        val named = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = false, ar = false)
+        assertEquals(2, named.size)
+        assertEquals("Blood Pressure", named[0].label)
+        assertEquals("TAKEN", named[0].status)
+        assertEquals("PENDING", named[1].status)
+
+        val genericAr = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = true, ar = true)
+        assertEquals("الجرعة 1", genericAr[0].label)
+        assertEquals("الجرعة 2", genericAr[1].label)
+
+        val genericEn = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = true, ar = false)
+        assertEquals("Dose 1", genericEn[0].label)
+        assertEquals("Dose 2", genericEn[1].label)
+    }
+
+    @Test fun todayStatusClassificationAndSummary() {
+        val med = sampleMed()
+        val doses = dosesForDate(med, start, zone)
+        val logs = listOf(DoseLog(1, med.id, doses[0], DoseStatus.TAKEN, takenAt = doses[0]))
+        val slots = buildMinimalTodayDoses(listOf(med), logs, start, zone, genericLabels = false, ar = false)
+
+        // 10 minutes after doses[1]: DUE (not yet missed for 30m delay)
+        assertEquals(FamilyDoseState.TAKEN, familyDoseState(slots[0], doses[1] + 10 * 60_000L, 30))
+        assertEquals(FamilyDoseState.DUE, familyDoseState(slots[1], doses[1] + 10 * 60_000L, 30))
+
+        // 30 minutes after doses[1]: MISSED_OVERDUE
+        val at30 = doses[1] + 30 * 60_000L
+        assertEquals(FamilyDoseState.MISSED_OVERDUE, familyDoseState(slots[1], at30, 30))
+        val summary = summarizeMemberToday(slots, at30, 30)
+        assertEquals(2, summary.total)
+        assertEquals(1, summary.taken)
+        assertEquals(1, summary.missedOverdue)
+    }
+
+    @Test fun missedDoseAlertRespectsAdjustableDelay() {
+        val med = sampleMed()
+        val doses = dosesForDate(med, start, zone)
+        val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = false, ar = false)
+        val member = FamilyMember("pair-1", "uid-1", "Mom", start.toString(), slots, updatedAt = doses[0])
+
+        val alert30 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 30, zone = zone)
+        assertEquals(doses[0] + 30 * 60_000L, alert30!!.alertAt)
+
+        val alert15 = nextFamilyMissedAlert(member, doses[0], delayMinutes = 15, zone = zone)
+        assertEquals(doses[0] + 15 * 60_000L, alert15!!.alertAt)
+
+        assertNull(nextFamilyMissedAlert(member, doses[0], delayMinutes = 0, zone = zone))
+        assertTrue(isFamilyDoseStillMissed(member, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30, zone))
+
+        val takenSlots = slots.mapIndexed { i, d -> if (i == 0) d.copy(status = "TAKEN") else d }
+        val takenMember = member.copy(doses = takenSlots)
+        assertFalse(isFamilyDoseStillMissed(takenMember, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30, zone))
+    }
+
+    @Test fun staleTodayDateSuppressesAlerts() {
+        val med = sampleMed()
+        val doses = dosesForDate(med, start, zone)
+        val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = false, ar = false)
+        val yesterdayMember = FamilyMember("pair-1", "uid-1", "Mom", start.minusDays(1).toString(), slots, doses[0])
+        assertTrue(isMemberTodayStale(yesterdayMember, start))
+        assertFalse(isMemberTodayStale(yesterdayMember.copy(todayDate = start.toString()), start))
+        assertNull(nextFamilyMissedAlert(yesterdayMember, doses[0], delayMinutes = 30, zone = zone))
+        assertFalse(isFamilyDoseStillMissed(yesterdayMember, slots[0].slot, doses[0], doses[0] + 30 * 60_000L, 30, zone))
+    }
+
+    @Test fun dailySummaryTextFormattingAndSkipRules() {
+        val slots = listOf(
+            FamilyDoseSlot(1, "Med A", 1000L, 1000L, "TAKEN"),
+            FamilyDoseSlot(2, "Med B", 2000L, 2000L, "TAKEN"),
+            FamilyDoseSlot(3, "Med C", 3000L, 3000L, "TAKEN"),
+            FamilyDoseSlot(4, "Med D", 4000L, 4000L, "PENDING")
+        )
+        val omar = FamilyMember("pair-1", "uid-1", "عمر", start.toString(), slots, 4000L)
+        assertEquals("عمر خد 3 من 4 جرعات النهاردة", buildFamilyDailySummaryText(omar, start, ar = true))
+        assertEquals("عمر took 3 of 4 doses today", buildFamilyDailySummaryText(omar, start, ar = false))
+
+        // All taken
+        val allTaken = omar.copy(doses = slots.map { it.copy(status = "TAKEN") })
+        assertTrue(buildFamilyDailySummaryText(allTaken, start, ar = true)!!.contains("4 من 4"))
+        assertTrue(buildFamilyDailySummaryText(allTaken, start, ar = false)!!.contains("all 4 of 4"))
+
+        // Skipped when member has no doses today
+        val emptyToday = omar.copy(doses = emptyList())
+        assertNull(buildFamilyDailySummaryText(emptyToday, start, ar = true))
+
+        // Skipped when snapshot is stale from a previous day
+        val stale = omar.copy(todayDate = start.minusDays(1).toString())
+        assertNull(buildFamilyDailySummaryText(stale, start, ar = true))
+    }
+
+    @Test fun persistenceRoundTrip() {
+        val med = sampleMed()
+        val slots = buildMinimalTodayDoses(listOf(med), emptyList(), start, zone, genericLabels = true, ar = false)
+        val m = FamilyMember("pair-1", "uid-1", "Mom", start.toString(), slots, updatedAt = 12345L)
+        val restored = familyMembersFromJson(familyMembersToJson(listOf(m)))
+        assertEquals(1, restored.size)
+        assertEquals("pair-1", restored[0].pairId)
+        assertEquals("Mom", restored[0].name)
+        assertEquals(2, restored[0].doses.size)
+        assertEquals("Dose 1", restored[0].doses[0].label)
+    }
+}

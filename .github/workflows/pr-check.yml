@@ -1,0 +1,56 @@
+name: PR Check (Test & Signed Family Test APK)
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: platform-tools platforms;android-34 platforms;android-35 build-tools;34.0.0
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.9
+      - name: Restore Dawaya signing keystore (same-repo PRs only)
+        env:
+          DAWAYA_KEYSTORE_B64: ${{ secrets.DAWAYA_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$DAWAYA_KEYSTORE_B64" ]; then
+            echo "$DAWAYA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dawaya.keystore"
+            echo "DAWAYA_KEYSTORE_PATH=$RUNNER_TEMP/dawaya.keystore" >> "$GITHUB_ENV"
+          else
+            echo "No signing secret available (fork PR); building unsigned/debug-key APK."
+          fi
+      - name: Run unit tests and build shrunk signed APK (no release)
+        env:
+          DAWAYA_KEYSTORE_PASSWORD: ${{ secrets.DAWAYA_KEYSTORE_PASSWORD }}
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
+      - name: Verify test APK (versionCode, alignment, signing cert)
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -lh "$APK"
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt2"
+          "$AAPT" dump badging "$APK" | grep -E "^(package|application|launchable-activity)"
+          "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 "$APK" | tail -2
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" | head -6
+          sha256sum "$APK"
+      - name: Rename test APK to Dawaya-Family-Test.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk Dawaya-Family-Test.apk && ls -lh Dawaya-Family-Test.apk
+      - name: Upload Dawaya-Family-Test.apk artifact (PR test only, no GitHub release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dawaya-Family-Test.apk
+          path: Dawaya-Family-Test.apk
+          retention-days: 14
+          if-no-files-found: error
