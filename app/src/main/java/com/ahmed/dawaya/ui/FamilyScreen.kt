@@ -321,8 +321,9 @@ internal fun FamilyScreen(
                                         activeCode = res.value
                                     }
                                     is FamilySyncResult.Error -> {
-                                        createError = if (ar) "تعذّر إنشاء الكود، اتأكد من الإنترنت وجرب تاني"
-                                        else "Could not create code — check internet and try again"
+                                        val detail = res.reason.take(80)
+                                        createError = if (ar) "تعذّر إنشاء الكود ($detail)"
+                                        else "Could not create code ($detail)"
                                     }
                                     FamilySyncResult.NotEnabled -> {
                                         createError = if (ar) "ميزة العائلة غير مفعّلة" else "Family is not enabled"

@@ -521,10 +521,6 @@ object FirebaseFamilySync {
             val (auth, db) = ensureFirebase(ctx) ?: return
             ensureSignedIn(auth)
             db.collection(COL_PAIRS).document(pairId).delete().await()
-            // If no watched members and no shared pairs remain, clear local Firestore cache too.
-            if (FamilyStore.all(ctx).isEmpty() && Prefs(ctx).familySharedPairIds.isEmpty()) {
-                clearFirestoreCacheAndSignOut(auth, db, deleteAccount = false)
-            }
         } catch (e: Throwable) {
             Log.w(TAG, "Remote delete queued/failed for pair $pairId", e)
         }
@@ -549,9 +545,6 @@ object FirebaseFamilySync {
             }
             for (pairId in pairIds) {
                 runCatching { db.collection(COL_PAIRS).document(pairId).delete().await() }
-            }
-            if (FamilyStore.all(ctx).isEmpty()) {
-                clearFirestoreCacheAndSignOut(auth, db, deleteAccount = false)
             }
         } catch (e: Throwable) {
             Log.w(TAG, "stopAllSharing remote cleanup failed", e)
