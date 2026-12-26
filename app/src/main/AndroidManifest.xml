@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
 
     <application
         android:allowBackup="false"
@@ -34,6 +36,10 @@
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
+        <service
+            android:name=".notify.RingListenerService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
         <receiver android:name=".notify.AlarmReceiver" android:exported="false" />
         <receiver android:name=".notify.BootReceiver" android:exported="true">
             <intent-filter>
@@ -64,5 +70,6 @@
         <receiver android:name=".notify.FamilyAlertReceiver" android:exported="false" />
         <receiver android:name=".notify.FamilyRolloverReceiver" android:exported="false" />
         <receiver android:name=".notify.FamilySummaryReceiver" android:exported="false" />
+        <receiver android:name=".notify.RingStopReceiver" android:exported="false" />
     </application>
 </manifest>

@@ -5,6 +5,7 @@ import android.util.Log
 import com.ahmed.dawaya.core.*
 import com.ahmed.dawaya.notify.FamilyNotify
 import com.ahmed.dawaya.notify.RingAlarmActivity
+import com.ahmed.dawaya.notify.RingListenerService
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -83,6 +84,7 @@ object FirebaseFamilySync {
             val uid = ensureSignedIn(auth)
             startWatchingAll(ctx)
             startListeningForRings(ctx)
+            RingListenerService.syncState(ctx)
             FamilySyncResult.Ok(uid)
         } catch (e: Throwable) {
             Log.e(TAG, "Enable Family failed", e)
@@ -140,6 +142,7 @@ object FirebaseFamilySync {
             prefs.familySharedPairIds = prefs.familySharedPairIds + pairId
             FamilyNotify.scheduleDailyRollover(ctx)
             startListeningForRings(ctx)
+            RingListenerService.syncState(ctx)
             FamilySyncResult.Ok(pairingCode)
         } catch (e: Throwable) {
             Log.e(TAG, "createPairingCode failed", e)
@@ -234,6 +237,7 @@ object FirebaseFamilySync {
                 val remaining = prefs.familySharedPairIds - deadPairs
                 prefs.familySharedPairIds = remaining
                 if (remaining.isEmpty()) FamilyNotify.cancelDailyRollover(ctx)
+                RingListenerService.syncState(ctx)
             }
         } catch (e: Throwable) {
             Log.e(TAG, "pushMyTodayStatus failed", e)
@@ -311,6 +315,7 @@ object FirebaseFamilySync {
     suspend fun updateRingConsent(ctx: Context, enabled: Boolean) {
         val prefs = Prefs(ctx)
         prefs.familyRingConsent = enabled
+        RingListenerService.syncState(ctx)
         if (!prefs.familyEnabled) return
         if (enabled) {
             RingAlarmActivity.ensureRingChannel(ctx)
@@ -530,6 +535,7 @@ object FirebaseFamilySync {
         prefs.familySharedPairIds = emptySet()
         prefs.familyLastCode = ""
         FamilyNotify.cancelDailyRollover(ctx)
+        RingListenerService.syncState(ctx)
         if (!prefs.familyEnabled) return
         try {
             val (auth, db) = ensureFirebase(ctx) ?: return
@@ -583,6 +589,7 @@ object FirebaseFamilySync {
         prefs.familyRingConsent = false
         prefs.familyLastRingId = ""
         prefs.familyEnabled = false
+        RingListenerService.syncState(ctx)
     }
 
     private suspend fun clearFirestoreCacheAndSignOut(

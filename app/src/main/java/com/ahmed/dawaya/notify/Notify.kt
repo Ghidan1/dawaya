@@ -293,6 +293,7 @@ class BootReceiver : BroadcastReceiver() {
                 if (Prefs(context).familyEnabled) {
                     com.ahmed.dawaya.data.FirebaseFamilySync.startWatchingAll(context)
                     com.ahmed.dawaya.data.FirebaseFamilySync.startListeningForRings(context)
+                    RingListenerService.syncState(context)
                 }
                 scheduleDailyUpdateCheck(context)
                 scheduleFriendlyReminder(context)

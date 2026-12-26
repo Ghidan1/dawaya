@@ -27,6 +27,7 @@ import com.ahmed.dawaya.notify.DoseActions
 import com.ahmed.dawaya.notify.FamilyNotify
 import com.ahmed.dawaya.notify.Notify
 import com.ahmed.dawaya.notify.RingAlarmActivity
+import com.ahmed.dawaya.notify.RingListenerService
 import com.ahmed.dawaya.ui.DawayaApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
             FamilyNotify.ensureChannel(this)
             FamilyNotify.ensureSummaryChannel(this)
             RingAlarmActivity.ensureRingChannel(this)
+            RingListenerService.syncState(applicationContext)
         }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
