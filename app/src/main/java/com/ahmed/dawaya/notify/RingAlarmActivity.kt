@@ -50,6 +50,9 @@ class RingAlarmActivity : ComponentActivity() {
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var prevAlarmVol: Int? = null
+    private var byNameState by mutableStateOf("")
+    private var labelState by mutableStateOf("")
+    private var ringTriggerKey by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,16 +64,19 @@ class RingAlarmActivity : ComponentActivity() {
             km?.requestDismissKeyguard(this, null)
         }
 
-        val byName = intent.getStringExtra(EXTRA_BY_NAME) ?: ""
-        val label = intent.getStringExtra(EXTRA_LABEL) ?: ""
+        byNameState = intent.getStringExtra(EXTRA_BY_NAME) ?: ""
+        labelState = intent.getStringExtra(EXTRA_LABEL) ?: ""
         val ar = Prefs(this).lang == "ar"
         val theme = DawayaThemes.firstOrNull { it.id == Prefs(this).theme } ?: DawayaThemes[0]
 
         startAlarmSoundAndVibration()
 
         setContent {
-            var secondsLeft by remember { mutableIntStateOf(RING_AUTO_STOP_SECONDS) }
-            LaunchedEffect(Unit) {
+            val triggerKey = ringTriggerKey
+            val byName = byNameState
+            val label = labelState
+            var secondsLeft by remember(triggerKey) { mutableIntStateOf(RING_AUTO_STOP_SECONDS) }
+            LaunchedEffect(triggerKey) {
                 while (secondsLeft > 0) {
                     delay(1000L)
                     secondsLeft--
@@ -145,6 +151,15 @@ class RingAlarmActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        byNameState = intent.getStringExtra(EXTRA_BY_NAME) ?: ""
+        labelState = intent.getStringExtra(EXTRA_LABEL) ?: ""
+        ringTriggerKey++
+        if (player == null) startAlarmSoundAndVibration()
+    }
+
     private fun startAlarmSoundAndVibration() {
         try {
             val am = getSystemService(AudioManager::class.java)
@@ -153,7 +168,7 @@ class RingAlarmActivity : ComponentActivity() {
                 val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
                 val target = (max * 0.8f).toInt().coerceAtLeast(1)
                 if (cur < target) {
-                    prevAlarmVol = cur
+                    if (prevAlarmVol == null) prevAlarmVol = cur
                     runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0) }
                 }
             }
@@ -218,6 +233,7 @@ class RingAlarmActivity : ComponentActivity() {
     companion object {
         private const val TAG = "RingAlarmActivity"
         const val CHANNEL_RING = "dawaya_ring_now"
+        const val CHANNEL_RING_FALLBACK = "dawaya_ring_now_sound"
         const val RING_NOTIF_ID = 799_001
         const val EXTRA_BY_NAME = "by_name"
         const val EXTRA_LABEL = "dose_label"
@@ -233,10 +249,29 @@ class RingAlarmActivity : ComponentActivity() {
                     }
                 )
             }
+            if (nm.getNotificationChannel(CHANNEL_RING_FALLBACK) == null) {
+                val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                nm.createNotificationChannel(
+                    NotificationChannel(CHANNEL_RING_FALLBACK, "دوايا — تنبيه رنين العائلة", NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = "Alarm sound fallback when full-screen intent is not granted"
+                        setBypassDnd(true)
+                        setSound(alarmUri, attrs)
+                        enableVibration(true)
+                    }
+                )
+            }
         }
 
         fun launchFullScreenRing(ctx: Context, byName: String, label: String) {
             ensureRingChannel(ctx)
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            val canFullScreen = Build.VERSION.SDK_INT < 34 || nm?.canUseFullScreenIntent() == true
+            val channelId = if (canFullScreen) CHANNEL_RING else CHANNEL_RING_FALLBACK
             val ar = Prefs(ctx).lang == "ar"
             val intent = Intent(ctx, RingAlarmActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -250,7 +285,7 @@ class RingAlarmActivity : ComponentActivity() {
             )
             val title = if (ar) "🔔 تذكير جرعة فائتة" else "🔔 Missed dose alert"
             val body = if (ar) "تنبيه من $byName: $label" else "From $byName: $label"
-            val notif = NotificationCompat.Builder(ctx, CHANNEL_RING)
+            val notif = NotificationCompat.Builder(ctx, channelId)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(title)
                 .setContentText(body)

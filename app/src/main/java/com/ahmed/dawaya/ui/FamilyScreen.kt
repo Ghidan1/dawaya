@@ -4,6 +4,8 @@ import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -76,6 +78,9 @@ internal fun FamilyScreen(
     var ringConsent by remember { mutableStateOf(prefs.familyRingConsent) }
     var showRingConsentDialog by remember { mutableStateOf(false) }
     var dndGranted by remember { mutableStateOf(nm?.isNotificationPolicyAccessGranted == true) }
+    var fullScreenGranted by remember {
+        mutableStateOf(Build.VERSION.SDK_INT < 34 || nm?.canUseFullScreenIntent() == true)
+    }
 
     var activeCode by remember { mutableStateOf<PairingCode?>(null) }
     var codeClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -90,6 +95,7 @@ internal fun FamilyScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 dndGranted = nm?.isNotificationPolicyAccessGranted == true
+                fullScreenGranted = Build.VERSION.SDK_INT < 34 || nm?.canUseFullScreenIntent() == true
                 sharedCount = prefs.familySharedPairIds.size
             }
         }
@@ -339,6 +345,7 @@ internal fun FamilyScreen(
     // Redeem pairing code dialog
     if (showEnterDialog) {
         var input by remember { mutableStateOf("") }
+        var watcherNameDraft by remember { mutableStateOf(displayName) }
         var feedback by remember { mutableStateOf<String?>(null) }
         var redeeming by remember { mutableStateOf(false) }
 
@@ -362,6 +369,17 @@ internal fun FamilyScreen(
                         shape = RoundedCornerShape(14.dp),
                         placeholder = { Text("K7M-492") }
                     )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = watcherNameDraft,
+                        onValueChange = { watcherNameDraft = it.take(40) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        placeholder = {
+                            Text(if (ar) "اسمك (اختياري، بيظهر لو رنّيت)" else "Your name (optional, shown if you ring)")
+                        }
+                    )
                     feedback?.let {
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -381,6 +399,11 @@ internal fun FamilyScreen(
                             feedback = if (ar) "اكتب كود صحيح من 6 حروف/أرقام"
                             else "Enter a valid 6-character code"
                             return@TextButton
+                        }
+                        val cleanWatcher = watcherNameDraft.trim().take(40)
+                        if (cleanWatcher.isNotEmpty()) {
+                            displayName = cleanWatcher
+                            prefs.familyDisplayName = cleanWatcher
                         }
                         redeeming = true
                         scope.launch {
@@ -970,6 +993,40 @@ internal fun FamilyScreen(
                                     }
                                 }) {
                                     Text(if (ar) "فتح الإعدادات" else "Open settings", fontSize = 13.sp)
+                                }
+                            }
+                        }
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (fullScreenGranted) {
+                                        if (ar) "إظهار شاشة الرنين على القفل مفعّل ✓" else "Full-screen lock-screen alert granted ✓"
+                                    } else {
+                                        if (ar) "اسمح بـ«إشعارات ملء الشاشة» لفتح الرنين والقفل شغال"
+                                        else "Allow full-screen alerts so Ring opens on lock screen"
+                                    },
+                                    color = if (fullScreenGranted) Color(0xFF2E8B6E) else Color.Gray,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (!fullScreenGranted) {
+                                    TextButton(onClick = {
+                                        runCatching {
+                                            ctx.startActivity(
+                                                Intent(
+                                                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                                    Uri.parse("package:${ctx.packageName}")
+                                                )
+                                            )
+                                        }
+                                    }) {
+                                        Text(if (ar) "السماح" else "Allow", fontSize = 13.sp)
+                                    }
                                 }
                             }
                         }

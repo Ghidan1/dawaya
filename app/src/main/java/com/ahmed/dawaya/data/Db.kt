@@ -79,6 +79,12 @@ interface DawayaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertMed(m: MedicationEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertLog(l: DoseLogEntity): Long
+    @Transaction
+    suspend fun upsertLogUnique(l: DoseLogEntity): Long {
+        val existing = logFor(l.medId, l.scheduledAt)
+        val target = if (existing != null && l.id == 0L) l.copy(id = existing.id) else l
+        return upsertLog(target)
+    }
     @Update suspend fun updateMed(m: MedicationEntity)
     @Query("DELETE FROM medications WHERE id = :id") suspend fun deleteMed(id: Long)
     @Query("DELETE FROM dose_logs WHERE medId = :medId") suspend fun deleteLogsOfMed(medId: Long)
