@@ -14,31 +14,6 @@ service cloud.firestore {
       return d is string && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
-    function validDose(d) {
-      return d is map
-        && d.keys().hasOnly(['slot', 'label', 'scheduledAt', 'effectiveAt', 'status'])
-        && d.slot is int && d.slot >= 1 && d.slot <= 24
-        && d.label is string && d.label.size() > 0 && d.label.size() <= 40
-        && d.scheduledAt is int && d.scheduledAt > 0
-        && d.effectiveAt is int && d.effectiveAt > 0
-        && d.status in ['PENDING', 'TAKEN', 'SKIPPED', 'SNOOZED'];
-    }
-
-    function validDoseAt(list, i) {
-      return i >= list.size() || validDose(list[i]);
-    }
-
-    function validDoses(list) {
-      return list is list
-        && list.size() <= 24
-        && validDoseAt(list, 0) && validDoseAt(list, 1) && validDoseAt(list, 2) && validDoseAt(list, 3)
-        && validDoseAt(list, 4) && validDoseAt(list, 5) && validDoseAt(list, 6) && validDoseAt(list, 7)
-        && validDoseAt(list, 8) && validDoseAt(list, 9) && validDoseAt(list, 10) && validDoseAt(list, 11)
-        && validDoseAt(list, 12) && validDoseAt(list, 13) && validDoseAt(list, 14) && validDoseAt(list, 15)
-        && validDoseAt(list, 16) && validDoseAt(list, 17) && validDoseAt(list, 18) && validDoseAt(list, 19)
-        && validDoseAt(list, 20) && validDoseAt(list, 21) && validDoseAt(list, 22) && validDoseAt(list, 23);
-    }
-
     function validRingReq(r) {
       return r is map
         && r.keys().hasOnly(['id', 'byUid', 'byName', 'label', 'at'])
@@ -47,25 +22,6 @@ service cloud.firestore {
         && r.byName is string && r.byName.size() > 0 && r.byName.size() <= 40
         && r.label is string && r.label.size() > 0 && r.label.size() <= 40
         && r.at is int && r.at > 0;
-    }
-
-    function validWeekDay(w) {
-      return w is map
-        && w.keys().hasOnly(['date', 'taken', 'total'])
-        && w.date is string && w.date.size() == 10
-        && w.total is int && w.total >= 0 && w.total <= 24
-        && w.taken is int && w.taken >= 0 && w.taken <= w.total;
-    }
-
-    function validWeekAt(list, i) {
-      return i >= list.size() || validWeekDay(list[i]);
-    }
-
-    function validWeek(list) {
-      return list is list
-        && list.size() <= 7
-        && validWeekAt(list, 0) && validWeekAt(list, 1) && validWeekAt(list, 2) && validWeekAt(list, 3)
-        && validWeekAt(list, 4) && validWeekAt(list, 5) && validWeekAt(list, 6);
     }
 
     // Short-lived 6-char pairing codes (10 min TTL).
@@ -133,11 +89,13 @@ service cloud.firestore {
         && request.resource.data.ownerName.size() <= 40
         && validCodeFormat(request.resource.data.code)
         && validDateFormat(request.resource.data.todayDate)
-        && validDoses(request.resource.data.doses)
+        && request.resource.data.doses is list
+        && request.resource.data.doses.size() <= 24
         && request.resource.data.updatedAt is int
         && request.resource.data.updatedAt > 0
         && request.resource.data.get('ringConsent', false) is bool
-        && validWeek(request.resource.data.get('week', []));
+        && request.resource.data.get('week', []) is list
+        && request.resource.data.get('week', []).size() <= 7;
 
       // Update is allowed in ONLY three cases:
       // 1) Watcher attaches themselves in the same atomic batch that claimed pairing_codes/{code}.
@@ -160,11 +118,13 @@ service cloud.firestore {
           && request.resource.data.ownerName.size() > 0
           && request.resource.data.ownerName.size() <= 40
           && validDateFormat(request.resource.data.todayDate)
-          && validDoses(request.resource.data.doses)
+          && request.resource.data.doses is list
+          && request.resource.data.doses.size() <= 24
           && request.resource.data.updatedAt is int
           && request.resource.data.updatedAt > 0
           && request.resource.data.get('ringConsent', false) is bool
-          && validWeek(request.resource.data.get('week', []))
+          && request.resource.data.get('week', []) is list
+          && request.resource.data.get('week', []).size() <= 7
         ) || (
           request.auth.uid == resource.data.watcherUid
           && resource.data.get('ringConsent', false) == true
