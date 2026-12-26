@@ -258,7 +258,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     Notify.ACTION_TAKEN -> {
                         val now = System.currentTimeMillis()
                         val log = DoseLog(existing?.id ?: 0, medId, at, DoseStatus.TAKEN, takenAt = now)
-                        dao.upsertLog(DoseLogEntity.of(log))
+                        dao.upsertLogUnique(DoseLogEntity.of(log))
                         if (existing?.status != DoseStatus.TAKEN) {
                             stockAfterTaken(med)?.let { dao.updateMed(MedicationEntity.of(med.copy(stockRemaining = it))) }
                         }
@@ -270,7 +270,7 @@ class AlarmReceiver : BroadcastReceiver() {
                         val until = snoozedUntil(at, System.currentTimeMillis(),
                             Prefs(context).repeatMinutes.takeIf { it > 0 } ?: 15)
                         val log = DoseLog(existing?.id ?: 0, medId, at, DoseStatus.SNOOZED, snoozedUntil = until)
-                        dao.upsertLog(DoseLogEntity.of(log))
+                        dao.upsertLogUnique(DoseLogEntity.of(log))
                         Notify.cancelRepeat(context, medId)
                         Notify.cancelNotification(context, medId, at)
                         Notify.rescheduleAll(context)
@@ -290,6 +290,10 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 Notify.rescheduleAll(context)
                 FamilyNotify.rescheduleAll(context)
+                if (Prefs(context).familyEnabled) {
+                    com.ahmed.dawaya.data.FirebaseFamilySync.startWatchingAll(context)
+                    com.ahmed.dawaya.data.FirebaseFamilySync.startListeningForRings(context)
+                }
                 scheduleDailyUpdateCheck(context)
                 scheduleFriendlyReminder(context)
                 scheduleLowStockCheck(context)
@@ -305,7 +309,7 @@ object DoseActions {
     suspend fun markTaken(ctx: Context, dose: DoseInstance) {
         val dao = DawayaDb.get(ctx).dao()
         val now = System.currentTimeMillis()
-        dao.upsertLog(DoseLogEntity.of(
+        dao.upsertLogUnique(DoseLogEntity.of(
             DoseLog(dose.log?.id ?: 0, dose.med.id, dose.scheduledAt, DoseStatus.TAKEN, takenAt = now)))
         if (!dose.taken) {
             stockAfterTaken(dose.med)?.let {
@@ -328,7 +332,7 @@ object DoseActions {
 
     suspend fun markSkipped(ctx: Context, dose: DoseInstance) {
         val dao = DawayaDb.get(ctx).dao()
-        dao.upsertLog(DoseLogEntity.of(
+        dao.upsertLogUnique(DoseLogEntity.of(
             DoseLog(dose.log?.id ?: 0, dose.med.id, dose.scheduledAt, DoseStatus.SKIPPED)))
         Notify.cancelRepeat(ctx, dose.med.id)
         Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)
@@ -338,7 +342,7 @@ object DoseActions {
     suspend fun snooze(ctx: Context, dose: DoseInstance, minutes: Int = 15) {
         val dao = DawayaDb.get(ctx).dao()
         val until = snoozedUntil(dose.scheduledAt, System.currentTimeMillis(), minutes)
-        dao.upsertLog(DoseLogEntity.of(
+        dao.upsertLogUnique(DoseLogEntity.of(
             DoseLog(dose.log?.id ?: 0, dose.med.id, dose.scheduledAt, DoseStatus.SNOOZED, snoozedUntil = until)))
         Notify.cancelRepeat(ctx, dose.med.id)
         Notify.cancelNotification(ctx, dose.med.id, dose.scheduledAt)

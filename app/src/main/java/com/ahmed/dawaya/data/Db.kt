@@ -79,6 +79,12 @@ interface DawayaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertMed(m: MedicationEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertLog(l: DoseLogEntity): Long
+    @Transaction
+    suspend fun upsertLogUnique(l: DoseLogEntity): Long {
+        val existing = logFor(l.medId, l.scheduledAt)
+        val target = if (existing != null && l.id == 0L) l.copy(id = existing.id) else l
+        return upsertLog(target)
+    }
     @Update suspend fun updateMed(m: MedicationEntity)
     @Query("DELETE FROM medications WHERE id = :id") suspend fun deleteMed(id: Long)
     @Query("DELETE FROM dose_logs WHERE medId = :medId") suspend fun deleteLogsOfMed(medId: Long)
@@ -132,6 +138,8 @@ class Prefs(ctx: Context) {
     var familyMissedMinutes: Int get() = p.getInt("fam_missed_min", 30); set(v) = p.edit().putInt("fam_missed_min", v).apply()
     var familyDailySummaryEnabled: Boolean get() = p.getBoolean("fam_sum_on", true); set(v) = p.edit().putBoolean("fam_sum_on", v).apply()
     var familyDailySummaryMinute: Int get() = p.getInt("fam_sum_min", 21 * 60).coerceIn(0, 1439); set(v) = p.edit().putInt("fam_sum_min", v.coerceIn(0, 1439)).apply()
+    var familyRingConsent: Boolean get() = p.getBoolean("fam_ring_consent", false); set(v) = p.edit().putBoolean("fam_ring_consent", v).apply()
+    var familyLastRingId: String get() = p.getString("fam_last_ring_id", "") ?: ""; set(v) = p.edit().putString("fam_last_ring_id", v).apply()
     var familyLastCode: String get() = p.getString("fam_last_code", "") ?: ""; set(v) = p.edit().putString("fam_last_code", v).apply()
     var familySharedPairIds: Set<String>
         get() = (p.getStringSet("fam_shared_pairs", emptySet()) ?: emptySet()).toSet()

@@ -8,6 +8,9 @@ import java.time.ZoneId
 import java.util.Random
 
 const val PAIRING_CODE_TTL_MS = 10 * 60_000L
+const val RING_DAILY_LIMIT = 3
+const val RING_AUTO_STOP_SECONDS = 30
+const val RING_MAX_AGE_MS = 5 * 60_000L
 private const val CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
 enum class FamilyConnectionState { CONNECTED, NOT_CONNECTED }
@@ -46,7 +49,19 @@ data class FamilyMember(
     val todayDate: String,
     val doses: List<FamilyDoseSlot>,
     val updatedAt: Long? = null,
-    val state: FamilyConnectionState = FamilyConnectionState.CONNECTED
+    val state: FamilyConnectionState = FamilyConnectionState.CONNECTED,
+    val ringConsent: Boolean = false,
+    val ringDate: String = "",
+    val ringCount: Int = 0
+)
+
+data class RingLogEntry(
+    val id: String,
+    val pairId: String,
+    val peerName: String,
+    val label: String,
+    val at: Long,
+    val direction: String // "SENT" or "RECEIVED"
 )
 
 data class FamilyTodaySummary(
@@ -176,6 +191,111 @@ fun summarizeMemberToday(
     return FamilyTodaySummary(doses.size, taken, skipped, missedOverdue)
 }
 
+/** Returns the earliest missed-overdue dose for [member] today, or null if none or stale. */
+fun firstMissedDose(
+    member: FamilyMember,
+    now: Long,
+    missedDelayMinutes: Int,
+    zone: ZoneId = ZoneId.systemDefault()
+): FamilyDoseSlot? {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (isMemberTodayStale(member, today)) return null
+    val effectiveDelay = if (missedDelayMinutes > 0) missedDelayMinutes else 30
+    return member.doses.firstOrNull { familyDoseState(it, now, effectiveDelay) == FamilyDoseState.MISSED_OVERDUE }
+}
+
+fun ringsUsedToday(member: FamilyMember, today: LocalDate): Int =
+    if (member.ringDate == today.toString()) member.ringCount.coerceAtLeast(0) else 0
+
+fun canRingMemberToday(member: FamilyMember, today: LocalDate): Boolean =
+    member.ringConsent && ringsUsedToday(member, today) < RING_DAILY_LIMIT
+
+/** Guard incoming ring requests on the member phone (consent, dedupe, freshness, daily limit). */
+fun shouldTriggerIncomingRing(
+    consentEnabled: Boolean,
+    reqId: String,
+    lastHandledId: String,
+    reqAt: Long,
+    now: Long,
+    receivedTodayCount: Int
+): Boolean {
+    if (!consentEnabled) return false
+    if (reqId.isBlank() || reqId == lastHandledId) return false
+    if (receivedTodayCount >= RING_DAILY_LIMIT) return false
+    val age = now - reqAt
+    return age in -60_000L..RING_MAX_AGE_MS
+}
+
+enum class FamilyMemberBadge { MISSED, ON_TRACK, DONE, NO_DOSES, STALE }
+
+/** Status chip classification for a linked member's profile card. */
+fun familyMemberBadge(
+    member: FamilyMember,
+    now: Long,
+    missedDelayMinutes: Int,
+    zone: ZoneId = ZoneId.systemDefault()
+): FamilyMemberBadge {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (isMemberTodayStale(member, today)) return FamilyMemberBadge.STALE
+    if (member.doses.isEmpty()) return FamilyMemberBadge.NO_DOSES
+    if (firstMissedDose(member, now, missedDelayMinutes, zone) != null) return FamilyMemberBadge.MISSED
+    val effectiveDelay = if (missedDelayMinutes > 0) missedDelayMinutes else 30
+    val summary = summarizeMemberToday(member.doses, now, effectiveDelay)
+    return if (summary.taken + summary.skipped >= summary.total) FamilyMemberBadge.DONE
+    else FamilyMemberBadge.ON_TRACK
+}
+
+/** Earliest remaining (due or upcoming) dose for [member] today, or null if none or stale. */
+fun nextUpcomingOrDueDose(
+    member: FamilyMember,
+    now: Long,
+    missedDelayMinutes: Int,
+    zone: ZoneId = ZoneId.systemDefault()
+): FamilyDoseSlot? {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (isMemberTodayStale(member, today)) return null
+    val effectiveDelay = if (missedDelayMinutes > 0) missedDelayMinutes else 30
+    return member.doses
+        .filter {
+            val st = familyDoseState(it, now, effectiveDelay)
+            st == FamilyDoseState.DUE || st == FamilyDoseState.UPCOMING
+        }
+        .minByOrNull { it.effectiveAt }
+}
+
+/** Calm single-line status for one linked member profile card (taken count + next dose time). */
+fun familyMemberOneLineStatus(
+    member: FamilyMember,
+    now: Long,
+    missedDelayMinutes: Int,
+    zone: ZoneId,
+    ar: Boolean,
+    nextTimeFormatted: String? = null
+): String {
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (isMemberTodayStale(member, today)) {
+        return if (ar) "بانتظار تحديث اليوم (آخر تحديث ${member.todayDate})"
+        else "Waiting for today's update (last ${member.todayDate})"
+    }
+    if (member.doses.isEmpty()) {
+        return if (ar) "مفيش جرعات النهاردة" else "No doses today"
+    }
+    val missed = firstMissedDose(member, now, missedDelayMinutes, zone)
+    val summary = summarizeMemberToday(member.doses, now, if (missedDelayMinutes > 0) missedDelayMinutes else 30)
+    return when {
+        missed != null -> if (ar) "فاتت جرعة «${missed.label}» · ${summary.taken} من ${summary.total} اتاخدت"
+                          else "Missed ${missed.label} · ${summary.taken}/${summary.total} taken"
+        summary.taken + summary.skipped >= summary.total ->
+            if (ar) "خلص ${summary.taken} من ${summary.total} النهاردة ✓"
+            else "All ${summary.taken} of ${summary.total} taken today ✓"
+        !nextTimeFormatted.isNullOrBlank() ->
+            if (ar) "خد ${summary.taken} من ${summary.total} · الجاية $nextTimeFormatted"
+            else "${summary.taken} of ${summary.total} taken · Next $nextTimeFormatted"
+        else -> if (ar) "خد ${summary.taken} من ${summary.total} جرعات النهاردة"
+                else "${summary.taken} of ${summary.total} doses taken today"
+    }
+}
+
 /**
  * Earliest upcoming missed-dose alert for [member] strictly after [now].
  * Returns null when [delayMinutes] <= 0, member data is stale from another day, or no dose remains.
@@ -226,6 +346,9 @@ fun familyMembersToJson(members: List<FamilyMember>): String {
             put("todayDate", m.todayDate)
             if (m.updatedAt != null) put("updatedAt", m.updatedAt)
             put("state", m.state.name)
+            put("ringConsent", m.ringConsent)
+            put("ringDate", m.ringDate)
+            put("ringCount", m.ringCount)
             val dosesArr = JSONArray()
             for (d in m.doses) dosesArr.put(JSONObject().apply {
                 put("slot", d.slot)
@@ -256,6 +379,9 @@ fun familyMembersFromJson(text: String): List<FamilyMember> {
         val updatedAt = if (o.has("updatedAt") && !o.isNull("updatedAt")) o.optLong("updatedAt") else null
         val state = runCatching { FamilyConnectionState.valueOf(o.optString("state")) }
             .getOrDefault(FamilyConnectionState.CONNECTED)
+        val ringConsent = o.optBoolean("ringConsent", false)
+        val ringDate = o.optString("ringDate", "")
+        val ringCount = o.optInt("ringCount", 0).coerceAtLeast(0)
         val dosesArr = o.optJSONArray("doses") ?: JSONArray()
         val doses = mutableListOf<FamilyDoseSlot>()
         for (j in 0 until dosesArr.length()) {
@@ -270,7 +396,42 @@ fun familyMembersFromJson(text: String): List<FamilyMember> {
                 status = d.optString("status", "PENDING")
             )
         }
-        out += FamilyMember(pairId, ownerUid, name, todayDate, doses, updatedAt, state)
+        out += FamilyMember(pairId, ownerUid, name, todayDate, doses, updatedAt, state, ringConsent, ringDate, ringCount)
+    }
+    return out
+}
+
+fun ringLogsToJson(logs: List<RingLogEntry>): String {
+    val root = JSONObject().put("version", 1)
+    val arr = JSONArray()
+    logs.take(30).forEach { e ->
+        arr.put(JSONObject().apply {
+            put("id", e.id); put("pairId", e.pairId); put("peerName", e.peerName)
+            put("label", e.label); put("at", e.at); put("direction", e.direction)
+        })
+    }
+    root.put("logs", arr)
+    return root.toString()
+}
+
+fun ringLogsFromJson(text: String): List<RingLogEntry> {
+    if (text.isBlank()) return emptyList()
+    val root = try { JSONObject(text) } catch (e: Exception) { return emptyList() }
+    val arr = root.optJSONArray("logs") ?: return emptyList()
+    val out = mutableListOf<RingLogEntry>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val id = o.optString("id").trim()
+        val peerName = o.optString("peerName").trim()
+        if (id.isEmpty() || peerName.isEmpty()) continue
+        out += RingLogEntry(
+            id = id,
+            pairId = o.optString("pairId"),
+            peerName = peerName,
+            label = o.optString("label"),
+            at = o.optLong("at", 0L),
+            direction = o.optString("direction", "RECEIVED")
+        )
     }
     return out
 }

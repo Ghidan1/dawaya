@@ -26,6 +26,7 @@ import com.ahmed.dawaya.data.FirebaseFamilySync
 import com.ahmed.dawaya.notify.DoseActions
 import com.ahmed.dawaya.notify.FamilyNotify
 import com.ahmed.dawaya.notify.Notify
+import com.ahmed.dawaya.notify.RingAlarmActivity
 import com.ahmed.dawaya.ui.DawayaApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
         if (Prefs(this).familyEnabled) {
             FamilyNotify.ensureChannel(this)
             FamilyNotify.ensureSummaryChannel(this)
+            RingAlarmActivity.ensureRingChannel(this)
         }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -54,6 +56,7 @@ class MainActivity : ComponentActivity() {
                 if (Prefs(applicationContext).familyEnabled) {
                     FamilyNotify.rescheduleAll(applicationContext)
                     FirebaseFamilySync.startWatchingAll(applicationContext)
+                    FirebaseFamilySync.startListeningForRings(applicationContext)
                 }
             }
             catch (e: Throwable) { Log.e("MainActivity", "Failed to reschedule alarms", e) }
