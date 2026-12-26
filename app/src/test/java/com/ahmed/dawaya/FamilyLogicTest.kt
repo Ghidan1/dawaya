@@ -230,7 +230,7 @@ class FamilyLogicTest {
 
     @Test fun weeklyAdherenceMergePatternAndPersistence() {
         val med = sampleMed()
-        val today = start.plusDays(2)
+        val today = start.plusDays(4)
         val day0Doses = dosesForDate(med, today, zone)
         val day1Doses = dosesForDate(med, today.minusDays(1), zone)
         val logs = listOf(
