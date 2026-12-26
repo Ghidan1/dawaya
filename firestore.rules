@@ -52,7 +52,7 @@ service cloud.firestore {
     function validWeekDay(w) {
       return w is map
         && w.keys().hasOnly(['date', 'taken', 'total'])
-        && validDateFormat(w.date)
+        && w.date is string && w.date.size() == 10
         && w.total is int && w.total >= 0 && w.total <= 24
         && w.taken is int && w.taken >= 0 && w.taken <= w.total;
     }
