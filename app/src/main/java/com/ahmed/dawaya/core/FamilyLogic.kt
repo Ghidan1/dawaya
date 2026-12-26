@@ -42,6 +42,28 @@ data class FamilyDoseSlot(
     val skipped: Boolean get() = status == "SKIPPED"
 }
 
+data class FamilyDayStats(
+    val date: String, // "YYYY-MM-DD"
+    val taken: Int,
+    val total: Int
+)
+
+data class FamilyDayDetail(
+    val date: String,
+    val taken: Int,
+    val total: Int,
+    val missedLabels: List<String> = emptyList()
+)
+
+data class FamilyWeekDayView(
+    val date: LocalDate,
+    val taken: Int,
+    val total: Int,
+    val missedLabels: List<String> = emptyList()
+) {
+    val pct: Int? get() = if (total > 0) (taken * 100 / total).coerceIn(0, 100) else null
+}
+
 data class FamilyMember(
     val pairId: String,
     val ownerUid: String,
@@ -52,7 +74,8 @@ data class FamilyMember(
     val state: FamilyConnectionState = FamilyConnectionState.CONNECTED,
     val ringConsent: Boolean = false,
     val ringDate: String = "",
-    val ringCount: Int = 0
+    val ringCount: Int = 0,
+    val weekStats: List<FamilyDayStats> = emptyList()
 )
 
 data class RingLogEntry(
@@ -336,7 +359,7 @@ fun isFamilyDoseStillMissed(
 }
 
 fun familyMembersToJson(members: List<FamilyMember>): String {
-    val root = JSONObject().put("version", 2)
+    val root = JSONObject().put("version", 3)
     val arr = JSONArray()
     for (m in members) {
         arr.put(JSONObject().apply {
@@ -358,6 +381,13 @@ fun familyMembersToJson(members: List<FamilyMember>): String {
                 put("status", d.status)
             })
             put("doses", dosesArr)
+            val weekArr = JSONArray()
+            for (w in m.weekStats.take(7)) weekArr.put(JSONObject().apply {
+                put("date", w.date)
+                put("taken", w.taken)
+                put("total", w.total)
+            })
+            put("week", weekArr)
         })
     }
     root.put("members", arr)
@@ -396,7 +426,138 @@ fun familyMembersFromJson(text: String): List<FamilyMember> {
                 status = d.optString("status", "PENDING")
             )
         }
-        out += FamilyMember(pairId, ownerUid, name, todayDate, doses, updatedAt, state, ringConsent, ringDate, ringCount)
+        val weekArr = o.optJSONArray("week") ?: JSONArray()
+        val weekStats = mutableListOf<FamilyDayStats>()
+        for (j in 0 until weekArr.length()) {
+            val w = weekArr.optJSONObject(j) ?: continue
+            val dt = w.optString("date").trim()
+            if (dt.isEmpty()) continue
+            val total = w.optInt("total", 0).coerceIn(0, 24)
+            val taken = w.optInt("taken", 0).coerceIn(0, total)
+            weekStats += FamilyDayStats(dt, taken, total)
+        }
+        out += FamilyMember(pairId, ownerUid, name, todayDate, doses, updatedAt, state, ringConsent, ringDate, ringCount, weekStats)
+    }
+    return out
+}
+
+/** Build minimal 7-day adherence counts (date, taken, total) from the owner's local DB. */
+fun buildLast7DaysStats(
+    meds: List<Medication>,
+    logs: List<DoseLog>,
+    today: LocalDate,
+    zone: ZoneId
+): List<FamilyDayStats> {
+    return (0L..6L).map { offset ->
+        val day = today.minusDays(offset)
+        val instances = doseInstances(meds, logs, day, day, zone).take(24)
+        val total = instances.count { !it.skipped }.coerceIn(0, 24)
+        val taken = instances.count { it.taken }.coerceIn(0, total)
+        FamilyDayStats(day.toString(), taken, total)
+    }
+}
+
+/**
+ * Combine synced 7-day counts + today's live doses + locally cached missed-dose details
+ * into 7 day items ordered from today back 6 days (matching Dawaya's Log screen).
+ */
+fun mergeFamilyWeekDays(
+    member: FamilyMember,
+    localDetails: List<FamilyDayDetail>,
+    today: LocalDate,
+    missedDelayMinutes: Int,
+    now: Long,
+    zone: ZoneId
+): List<FamilyWeekDayView> {
+    val syncedByDate = member.weekStats.associateBy { it.date }
+    val localByDate = localDetails.associateBy { it.date }
+    val effectiveDelay = if (missedDelayMinutes > 0) missedDelayMinutes else 30
+    return (0L..6L).map { offset ->
+        val day = today.minusDays(offset)
+        val key = day.toString()
+        val synced = syncedByDate[key]
+        val local = localByDate[key]
+        if (offset == 0L && !isMemberTodayStale(member, today)) {
+            val total = member.doses.count { !it.skipped }
+            val taken = member.doses.count { it.taken }.coerceAtMost(total)
+            val missed = member.doses
+                .filter { familyDoseState(it, now, effectiveDelay) == FamilyDoseState.MISSED_OVERDUE }
+                .map { it.label }
+            FamilyWeekDayView(day, taken, total, local?.missedLabels?.ifEmpty { missed } ?: missed)
+        } else {
+            val total = synced?.total ?: local?.total ?: 0
+            val taken = (synced?.taken ?: local?.taken ?: 0).coerceAtMost(total)
+            val missed = if (taken < total) (local?.missedLabels ?: emptyList()) else emptyList()
+            FamilyWeekDayView(day, taken, total, missed)
+        }
+    }
+}
+
+/** Detect if the same dose label was missed 2+ times in the last 7 days. */
+fun detectRepeatedMissedPattern(days: List<FamilyWeekDayView>, ar: Boolean): String? {
+    val counts = mutableMapOf<String, Int>()
+    for (d in days) {
+        for (raw in d.missedLabels) {
+            val base = raw.substringBefore(" (").trim()
+            if (base.isNotEmpty()) counts[base] = (counts[base] ?: 0) + 1
+        }
+    }
+    val top = counts.entries.maxByOrNull { it.value } ?: return null
+    if (top.value < 2) return null
+    return if (ar) {
+        val times = if (top.value == 2) "مرتين" else "${top.value} مرات"
+        "💡 أكتر جرعة بتفوت: «${top.key}» ($times الأسبوع ده)"
+    } else {
+        "💡 Most missed: ${top.key} (${top.value} times this week)"
+    }
+}
+
+fun familyDayDetailsToJson(map: Map<String, List<FamilyDayDetail>>): String {
+    val root = JSONObject().put("version", 1)
+    val pairsObj = JSONObject()
+    for ((pairId, list) in map) {
+        val arr = JSONArray()
+        list.take(7).forEach { d ->
+            arr.put(JSONObject().apply {
+                put("date", d.date)
+                put("taken", d.taken)
+                put("total", d.total)
+                val labels = JSONArray()
+                d.missedLabels.take(10).forEach { labels.put(it) }
+                put("missed", labels)
+            })
+        }
+        pairsObj.put(pairId, arr)
+    }
+    root.put("pairs", pairsObj)
+    return root.toString()
+}
+
+fun familyDayDetailsFromJson(text: String): Map<String, List<FamilyDayDetail>> {
+    if (text.isBlank()) return emptyMap()
+    val root = try { JSONObject(text) } catch (e: Exception) { return emptyMap() }
+    val pairsObj = root.optJSONObject("pairs") ?: return emptyMap()
+    val out = mutableMapOf<String, List<FamilyDayDetail>>()
+    val keys = pairsObj.keys()
+    while (keys.hasNext()) {
+        val pairId = keys.next()
+        val arr = pairsObj.optJSONArray(pairId) ?: continue
+        val list = mutableListOf<FamilyDayDetail>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val dt = o.optString("date").trim()
+            if (dt.isEmpty()) continue
+            val total = o.optInt("total", 0).coerceAtLeast(0)
+            val taken = o.optInt("taken", 0).coerceIn(0, total)
+            val mArr = o.optJSONArray("missed") ?: JSONArray()
+            val missed = mutableListOf<String>()
+            for (j in 0 until mArr.length()) {
+                val s = mArr.optString(j).trim()
+                if (s.isNotEmpty()) missed += s
+            }
+            list += FamilyDayDetail(dt, taken, total, missed)
+        }
+        if (list.isNotEmpty()) out[pairId] = list
     }
     return out
 }

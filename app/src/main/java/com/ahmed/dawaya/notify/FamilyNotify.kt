@@ -93,14 +93,26 @@ object FamilyNotify {
         val next = nextFamilyMissedAlert(member, afterMs, delayMin) ?: return
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val pi = pending(ctx, member.pairId, next.dose.slot, next.dose.scheduledAt, next.alertAt)
+        // Use AlarmClock so ColorOS/Xiaomi/Samsung never defer missed-dose family alerts.
         try {
-            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.alertAt, pi)
-            } else {
+            val show = PendingIntent.getActivity(
+                ctx,
+                4243,
+                Intent(ctx, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(next.alertAt, show), pi)
+        } catch (e: Exception) {
+            try {
+                if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.alertAt, pi)
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.alertAt, pi)
+                }
+            } catch (e2: SecurityException) {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.alertAt, pi)
             }
-        } catch (e: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.alertAt, pi)
         }
     }
 

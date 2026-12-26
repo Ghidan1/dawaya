@@ -49,6 +49,25 @@ service cloud.firestore {
         && r.at is int && r.at > 0;
     }
 
+    function validWeekDay(w) {
+      return w is map
+        && w.keys().hasOnly(['date', 'taken', 'total'])
+        && validDateFormat(w.date)
+        && w.total is int && w.total >= 0 && w.total <= 24
+        && w.taken is int && w.taken >= 0 && w.taken <= w.total;
+    }
+
+    function validWeekAt(list, i) {
+      return i >= list.size() || validWeekDay(list[i]);
+    }
+
+    function validWeek(list) {
+      return list is list
+        && list.size() <= 7
+        && validWeekAt(list, 0) && validWeekAt(list, 1) && validWeekAt(list, 2) && validWeekAt(list, 3)
+        && validWeekAt(list, 4) && validWeekAt(list, 5) && validWeekAt(list, 6);
+    }
+
     // Short-lived 6-char pairing codes (10 min TTL).
     // Listing is denied to prevent enumerating active codes.
     match /pairing_codes/{code} {
@@ -105,7 +124,7 @@ service cloud.firestore {
       // Owner creates the pending pair doc alongside pairing_codes/{code}.
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
-            'ownerUid', 'watcherUid', 'ownerName', 'code', 'todayDate', 'doses', 'updatedAt', 'ringConsent'
+            'ownerUid', 'watcherUid', 'ownerName', 'code', 'todayDate', 'doses', 'updatedAt', 'ringConsent', 'week'
           ])
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.watcherUid == null
@@ -117,11 +136,12 @@ service cloud.firestore {
         && validDoses(request.resource.data.doses)
         && request.resource.data.updatedAt is int
         && request.resource.data.updatedAt > 0
-        && request.resource.data.get('ringConsent', false) is bool;
+        && request.resource.data.get('ringConsent', false) is bool
+        && validWeek(request.resource.data.get('week', []));
 
       // Update is allowed in ONLY three cases:
       // 1) Watcher attaches themselves in the same atomic batch that claimed pairing_codes/{code}.
-      // 2) Owner updates today's minimal dose status and/or ringConsent toggle.
+      // 2) Owner updates today's minimal dose status, optional 7-day counts, and/or ringConsent toggle.
       // 3) Watcher sends a Ring-now request ONLY when owner explicitly consented and <= 3/day.
       allow update: if signedIn() && (
         (
@@ -134,7 +154,7 @@ service cloud.firestore {
         ) || (
           request.auth.uid == resource.data.ownerUid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'ownerName', 'todayDate', 'doses', 'updatedAt', 'ringConsent'
+              'ownerName', 'todayDate', 'doses', 'updatedAt', 'ringConsent', 'week'
             ])
           && request.resource.data.ownerName is string
           && request.resource.data.ownerName.size() > 0
@@ -144,6 +164,7 @@ service cloud.firestore {
           && request.resource.data.updatedAt is int
           && request.resource.data.updatedAt > 0
           && request.resource.data.get('ringConsent', false) is bool
+          && validWeek(request.resource.data.get('week', []))
         ) || (
           request.auth.uid == resource.data.watcherUid
           && resource.data.get('ringConsent', false) == true

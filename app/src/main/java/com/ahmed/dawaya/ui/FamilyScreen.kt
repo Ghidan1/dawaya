@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +72,7 @@ internal fun FamilyScreen(
 
     val members by FamilyStore.flow(ctx).collectAsState()
     val ringLogs by FamilyStore.ringLogsFlow(ctx).collectAsState()
+    val dayDetailsMap by FamilyStore.dayDetailsFlow(ctx).collectAsState()
     var sharedCount by remember { mutableIntStateOf(prefs.familySharedPairIds.size) }
     var displayName by remember { mutableStateOf(prefs.familyDisplayName) }
     var genericLabels by remember { mutableStateOf(prefs.familyGenericLabels) }
@@ -564,6 +569,7 @@ internal fun FamilyScreen(
             ar = ar,
             dark = dark,
             member = selectedMember,
+            localDetails = dayDetailsMap[selectedMember.pairId].orEmpty(),
             now = now,
             missedMin = missedMin,
             zone = zone,
@@ -1234,6 +1240,7 @@ private fun FamilyMemberProfileView(
     ar: Boolean,
     dark: Boolean,
     member: FamilyMember,
+    localDetails: List<FamilyDayDetail>,
     now: Long,
     missedMin: Int,
     zone: ZoneId,
@@ -1468,6 +1475,252 @@ private fun FamilyMemberProfileView(
                 }
             }
         }
+
+        Spacer(Modifier.height(14.dp))
+        FamilyWeeklyAdherenceAccordion(
+            ar = ar,
+            dark = dark,
+            member = member,
+            localDetails = localDetails,
+            today = today,
+            missedMin = missedMin,
+            now = now,
+            zone = zone
+        )
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun FamilyWeeklyAdherenceAccordion(
+    ar: Boolean,
+    dark: Boolean,
+    member: FamilyMember,
+    localDetails: List<FamilyDayDetail>,
+    today: java.time.LocalDate,
+    missedMin: Int,
+    now: Long,
+    zone: ZoneId
+) {
+    val days = remember(member, localDetails, today, missedMin, now) {
+        mergeFamilyWeekDays(member, localDetails, today, missedMin, now, zone)
+    }
+    val totalWeek = days.sumOf { it.total }
+    val takenWeek = days.sumOf { it.taken }
+    val weekPct = if (totalWeek > 0) (takenWeek * 100 / totalWeek).coerceIn(0, 100) else null
+    val patternTip = remember(days, ar) { detectRepeatedMissedPattern(days, ar) }
+
+    var expanded by remember(member.pairId) { mutableStateOf(false) }
+    var selectedIdx by remember(member.pairId) {
+        val defaultIdx = days.indexOfFirst { it.total > 0 && it.taken < it.total }
+            .takeIf { it >= 0 } ?: 0
+        mutableIntStateOf(defaultIdx)
+    }
+
+    val dayFmt = remember(ar) {
+        DateTimeFormatter.ofPattern("EEEE", if (ar) Locale("ar") else Locale.ENGLISH)
+    }
+    val ringColor = MaterialTheme.colorScheme.primary
+    val trackColor = if (dark) Color(0xFF2B353C) else Color(0xFFC8DCD5)
+    val fullBarColor = if (dark) Color(0xFF34A07B) else Color(0xFF268265)
+    val partialBarColor = if (dark) Color(0xFFE09F3E) else Color(0xFFF6C667)
+    val emptyBarColor = if (dark) Color(0xFF2C3236) else Color(0xFFE6E4DF)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = softSurface()),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            // Collapsed/Expanded header row
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                        drawArc(trackColor, 0f, 360f, false, style = stroke)
+                        val sweep = ((weekPct ?: 0) / 100f) * 360f
+                        if (sweep > 0f) {
+                            drawArc(ringColor, -90f, sweep, false, style = stroke)
+                        }
+                    }
+                    Text(
+                        weekPct?.let { "$it%" } ?: "—",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ringColor
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (ar) "التزام آخر 7 أيام" else "Last 7 days adherence",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        when {
+                            totalWeek == 0 -> if (ar) "لسه مفيش بيانات للأسبوع ده" else "No weekly data yet"
+                            !expanded -> if (ar) "أخد $takenWeek من $totalWeek جرعة · اضغط للتفاصيل"
+                                         else "$takenWeek of $totalWeek taken · Tap for details"
+                            else -> if (ar) "أخد $takenWeek من $totalWeek جرعة الأسبوع ده"
+                                    else "$takenWeek of $totalWeek doses taken this week"
+                        },
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    if (expanded) "▴" else "▾",
+                    fontSize = 18.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+
+            if (expanded) {
+                Spacer(Modifier.height(14.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            days.forEachIndexed { idx, d ->
+                                val isSelected = idx == selectedIdx
+                                val pct = d.pct
+                                val barFraction = ((pct ?: 0) / 100f).coerceIn(0f, 1f)
+                                val barColor = when {
+                                    pct == null -> emptyBarColor
+                                    pct >= 100 -> fullBarColor
+                                    else -> partialBarColor
+                                }
+                                val dayLabel = dayFmt.format(d.date)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .then(
+                                            if (isSelected) Modifier
+                                                .background(softSurface().copy(alpha = 0.55f))
+                                                .border(1.dp, ringColor.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                            else Modifier
+                                        )
+                                        .clickable { selectedIdx = idx }
+                                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        pct?.let { "$it%" } ?: "—",
+                                        fontSize = 10.sp,
+                                        fontWeight = if (pct != null) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (pct != null) MaterialTheme.colorScheme.onSurface else Color.Gray,
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(
+                                        Modifier
+                                            .height(72.dp)
+                                            .fillMaxWidth(0.75f),
+                                        contentAlignment = Alignment.BottomCenter
+                                    ) {
+                                        val h = if (pct == null) 10.dp else (14.dp + (58.dp * barFraction))
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(h)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(barColor)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        dayLabel,
+                                        fontSize = 10.sp,
+                                        color = if (isSelected) ringColor else Color.Gray,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Clip
+                                    )
+                                }
+                            }
+                        }
+
+                        // Selected day details box
+                        val sel = days.getOrNull(selectedIdx)
+                        if (sel != null) {
+                            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Color.Gray.copy(alpha = 0.2f))
+                            val selDayName = dayFmt.format(sel.date)
+                            Text(
+                                if (sel.total == 0) {
+                                    if (ar) "$selDayName · مفيش جرعات مسجلة" else "$selDayName · No doses recorded"
+                                } else {
+                                    if (ar) "$selDayName · أخد ${sel.taken} من ${sel.total}"
+                                    else "$selDayName · ${sel.taken} of ${sel.total} taken"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (sel.missedLabels.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                sel.missedLabels.take(4).forEach { lbl ->
+                                    Text(
+                                        if (ar) "• فاتته جرعة: $lbl" else "• Missed: $lbl",
+                                        color = if (dark) Color(0xFFFFB74D) else Color(0xFFB45309),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            } else if (sel.total > 0 && sel.taken < sel.total) {
+                                Spacer(Modifier.height(4.dp))
+                                val rem = sel.total - sel.taken
+                                Text(
+                                    if (ar) "• فاتت $rem جرعة في اليوم ده" else "• $rem dose(s) missed this day",
+                                    color = if (dark) Color(0xFFFFB74D) else Color(0xFFB45309),
+                                    fontSize = 12.sp
+                                )
+                            } else if (sel.total > 0) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    if (ar) "التزام كامل في اليوم ده ✓" else "Full adherence this day ✓",
+                                    color = if (dark) Color(0xFF6EE7B7) else Color(0xFF1E6F56),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        if (patternTip != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(softSurface())
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    patternTip,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

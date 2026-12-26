@@ -227,4 +227,44 @@ class FamilyLogicTest {
         assertEquals("RECEIVED", restoredLogs[1].direction)
         assertEquals("أحمد", restoredLogs[1].peerName)
     }
+
+    @Test fun weeklyAdherenceMergePatternAndPersistence() {
+        val med = sampleMed()
+        val today = start.plusDays(2)
+        val day0Doses = dosesForDate(med, today, zone)
+        val day1Doses = dosesForDate(med, today.minusDays(1), zone)
+        val logs = listOf(
+            DoseLog(1, med.id, day0Doses[0], DoseStatus.TAKEN, takenAt = day0Doses[0]),
+            DoseLog(2, med.id, day1Doses[0], DoseStatus.TAKEN, takenAt = day1Doses[0]),
+            DoseLog(3, med.id, day1Doses[1], DoseStatus.TAKEN, takenAt = day1Doses[1])
+        )
+        val week = buildLast7DaysStats(listOf(med), logs, today, zone)
+        assertEquals(7, week.size)
+        assertEquals(today.toString(), week[0].date)
+        assertEquals(1, week[0].taken)
+        assertEquals(2, week[0].total)
+        assertEquals(2, week[1].taken)
+        assertEquals(2, week[1].total)
+
+        val todaySlots = buildMinimalTodayDoses(listOf(med), logs, today, zone, genericLabels = false, ar = false)
+        val member = FamilyMember("pair-1", "uid-1", "عمر", today.toString(), todaySlots, weekStats = week)
+        val localDetails = listOf(
+            FamilyDayDetail(today.minusDays(2).toString(), 1, 2, listOf("بخاخة الانف (9:00 م)")),
+            FamilyDayDetail(today.minusDays(3).toString(), 1, 2, listOf("بخاخة الانف (9:00 م)"))
+        )
+        val merged = mergeFamilyWeekDays(member, localDetails, today, 30, day0Doses[0] + 60_000L, zone)
+        assertEquals(7, merged.size)
+        assertEquals(50, merged[0].pct)
+        assertEquals(100, merged[1].pct)
+        assertEquals(listOf("بخاخة الانف (9:00 م)"), merged[2].missedLabels)
+
+        val tipAr = detectRepeatedMissedPattern(merged, ar = true)
+        assertNotNull(tipAr)
+        assertTrue(tipAr!!.contains("بخاخة الانف"))
+        assertTrue(tipAr.contains("مرتين"))
+
+        val restoredDetails = familyDayDetailsFromJson(familyDayDetailsToJson(mapOf("pair-1" to localDetails)))
+        assertEquals(2, restoredDetails["pair-1"]?.size)
+        assertEquals("بخاخة الانف (9:00 م)", restoredDetails["pair-1"]?.get(0)?.missedLabels?.firstOrNull())
+    }
 }

@@ -112,6 +112,7 @@ object FirebaseFamilySync {
             val pairId = UUID.randomUUID().toString()
             val pairingCode = generatePairingCode(pairId = pairId, now = now)
             val doses = buildMinimalTodayDoses(meds, logs, today, zone, prefs.familyGenericLabels, ar)
+            val week = buildLast7DaysStats(meds, logs, today, zone)
 
             val codeDoc = mapOf(
                 "pairId" to pairId,
@@ -129,7 +130,8 @@ object FirebaseFamilySync {
                 "todayDate" to today.toString(),
                 "doses" to dosesToMaps(doses),
                 "updatedAt" to now,
-                "ringConsent" to prefs.familyRingConsent
+                "ringConsent" to prefs.familyRingConsent,
+                "week" to weekStatsToMaps(week)
             )
 
             val batch = db.batch()
@@ -211,12 +213,14 @@ object FirebaseFamilySync {
             val name = prefs.familyDisplayName.trim().take(40)
                 .ifEmpty { if (ar) "فرد العائلة" else "Family member" }
             val doses = buildMinimalTodayDoses(meds, logs, today, zone, prefs.familyGenericLabels, ar)
+            val week = buildLast7DaysStats(meds, logs, today, zone)
             val payload = mapOf(
                 "ownerName" to name,
                 "todayDate" to today.toString(),
                 "doses" to dosesToMaps(doses),
                 "updatedAt" to now,
-                "ringConsent" to prefs.familyRingConsent
+                "ringConsent" to prefs.familyRingConsent,
+                "week" to weekStatsToMaps(week)
             )
             val deadPairs = mutableSetOf<String>()
             for (pairId in pairIds) {
@@ -620,6 +624,15 @@ object FirebaseFamilySync {
             )
         }
 
+    private fun weekStatsToMaps(week: List<FamilyDayStats>): List<Map<String, Any>> =
+        week.take(7).map { w ->
+            mapOf(
+                "date" to w.date,
+                "taken" to w.taken,
+                "total" to w.total
+            )
+        }
+
     private fun parsePairSnapshot(snap: DocumentSnapshot): FamilyMember? {
         if (!snap.exists()) return null
         val ownerUid = snap.getString("ownerUid") ?: ""
@@ -641,6 +654,15 @@ object FirebaseFamilySync {
             val status = (m["status"] as? String) ?: "PENDING"
             FamilyDoseSlot(slot, label, scheduledAt, effectiveAt, status)
         }
+        @Suppress("UNCHECKED_CAST")
+        val rawWeek = snap.get("week") as? List<Map<String, Any?>> ?: emptyList()
+        val weekStats = rawWeek.mapNotNull { m ->
+            val dt = (m["date"] as? String)?.trim().orEmpty()
+            if (dt.isEmpty()) return@mapNotNull null
+            val total = ((m["total"] as? Number)?.toInt() ?: 0).coerceIn(0, 24)
+            val taken = ((m["taken"] as? Number)?.toInt() ?: 0).coerceIn(0, total)
+            FamilyDayStats(dt, taken, total)
+        }
         return FamilyMember(
             pairId = snap.id,
             ownerUid = ownerUid,
@@ -651,7 +673,8 @@ object FirebaseFamilySync {
             state = FamilyConnectionState.CONNECTED,
             ringConsent = ringConsent,
             ringDate = ringDate,
-            ringCount = ringCount
+            ringCount = ringCount,
+            weekStats = weekStats
         )
     }
 }

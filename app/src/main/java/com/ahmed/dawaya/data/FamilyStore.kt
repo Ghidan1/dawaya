@@ -2,12 +2,7 @@ package com.ahmed.dawaya.data
 
 import android.content.Context
 import android.util.Log
-import com.ahmed.dawaya.core.FamilyMember
-import com.ahmed.dawaya.core.RingLogEntry
-import com.ahmed.dawaya.core.familyMembersFromJson
-import com.ahmed.dawaya.core.familyMembersToJson
-import com.ahmed.dawaya.core.ringLogsFromJson
-import com.ahmed.dawaya.core.ringLogsToJson
+import com.ahmed.dawaya.core.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,20 +10,26 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-/** On-device cache for linked family members and ring logs (leaves Room DB untouched). */
+/** On-device cache for linked family members, ring logs, and 7-day local details (leaves Room DB untouched). */
 object FamilyStore {
     private const val FILE_NAME = "family_members.json"
     private const val RING_LOG_FILE = "family_ring_logs.json"
+    private const val DAY_DETAILS_FILE = "family_day_details.json"
     private const val TAG = "FamilyStore"
     private val lock = Any()
     @Volatile private var loaded = false
     @Volatile private var logsLoaded = false
+    @Volatile private var detailsLoaded = false
     private val state = MutableStateFlow<List<FamilyMember>>(emptyList())
     private val ringLogState = MutableStateFlow<List<RingLogEntry>>(emptyList())
+    private val dayDetailsState = MutableStateFlow<Map<String, List<FamilyDayDetail>>>(emptyMap())
 
     private fun fileOf(ctx: Context): File = File(ctx.applicationContext.filesDir, FILE_NAME)
     private fun ringLogFileOf(ctx: Context): File = File(ctx.applicationContext.filesDir, RING_LOG_FILE)
+    private fun dayDetailsFileOf(ctx: Context): File = File(ctx.applicationContext.filesDir, DAY_DETAILS_FILE)
 
     private fun ensureLoaded(ctx: Context): List<FamilyMember> {
         if (loaded) return state.value
@@ -66,21 +67,27 @@ object FamilyStore {
         }
     }
 
-    private fun writeAtomic(ctx: Context, list: List<FamilyMember>) {
-        val target = fileOf(ctx)
-        val tmp = File(ctx.applicationContext.filesDir, "$FILE_NAME.tmp")
-        val json = familyMembersToJson(list)
-        tmp.writeText(json)
-        if (!tmp.renameTo(target)) {
-            target.writeText(json)
-            tmp.delete()
+    private fun ensureDayDetailsLoaded(ctx: Context): Map<String, List<FamilyDayDetail>> {
+        if (detailsLoaded) return dayDetailsState.value
+        synchronized(lock) {
+            if (!detailsLoaded) {
+                val map = try {
+                    val f = dayDetailsFileOf(ctx)
+                    if (f.exists()) familyDayDetailsFromJson(f.readText()) else emptyMap()
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Failed to load family day details", e)
+                    emptyMap()
+                }
+                dayDetailsState.value = map
+                detailsLoaded = true
+            }
+            return dayDetailsState.value
         }
     }
 
-    private fun writeRingLogsAtomic(ctx: Context, list: List<RingLogEntry>) {
-        val target = ringLogFileOf(ctx)
-        val tmp = File(ctx.applicationContext.filesDir, "$RING_LOG_FILE.tmp")
-        val json = ringLogsToJson(list)
+    private fun writeTextAtomic(ctx: Context, fileName: String, json: String) {
+        val target = File(ctx.applicationContext.filesDir, fileName)
+        val tmp = File(ctx.applicationContext.filesDir, "$fileName.tmp")
         tmp.writeText(json)
         if (!tmp.renameTo(target)) {
             target.writeText(json)
@@ -98,6 +105,11 @@ object FamilyStore {
         return ringLogState.asStateFlow()
     }
 
+    fun dayDetailsFlow(ctx: Context): StateFlow<Map<String, List<FamilyDayDetail>>> {
+        ensureDayDetailsLoaded(ctx)
+        return dayDetailsState.asStateFlow()
+    }
+
     fun all(ctx: Context): List<FamilyMember> = ensureLoaded(ctx)
 
     fun get(ctx: Context, pairId: String): FamilyMember? =
@@ -107,15 +119,50 @@ object FamilyStore {
         val cur = ensureLoaded(ctx)
         val idx = cur.indexOfFirst { it.pairId == member.pairId }
         val next = if (idx >= 0) cur.toMutableList().apply { this[idx] = member } else cur + member
-        writeAtomic(ctx, next)
+        writeTextAtomic(ctx, FILE_NAME, familyMembersToJson(next))
         state.value = next
+        recordDayDetailLocked(ctx, member)
         next
+    }
+
+    private fun recordDayDetailLocked(ctx: Context, member: FamilyMember) {
+        if (member.todayDate.isBlank()) return
+        val zone = ZoneId.systemDefault()
+        val now = System.currentTimeMillis()
+        val prefs = Prefs(ctx)
+        val ar = prefs.lang == "ar"
+        val delayMin = prefs.familyMissedMinutes.takeIf { it > 0 } ?: 30
+        val fmt = DateTimeFormatter.ofPattern("h:mm a", if (ar) Locale("ar") else Locale.ENGLISH)
+        val total = member.doses.count { !it.skipped }
+        val taken = member.doses.count { it.taken }.coerceAtMost(total)
+        val missed = member.doses
+            .filter { !it.taken && !it.skipped && now >= it.effectiveAt + delayMin * 60_000L }
+            .map { d ->
+                val t = Instant.ofEpochMilli(d.effectiveAt).atZone(zone).format(fmt)
+                "${d.label} ($t)"
+            }
+        val curMap = ensureDayDetailsLoaded(ctx).toMutableMap()
+        val list = (curMap[member.pairId] ?: emptyList())
+            .filterNot { it.date == member.todayDate }
+            .toMutableList()
+        list.add(0, FamilyDayDetail(member.todayDate, taken, total, missed))
+        val cutoff = LocalDate.now(zone).minusDays(7).toString()
+        val trimmed = list.filter { it.date >= cutoff }.sortedByDescending { it.date }.take(7)
+        curMap[member.pairId] = trimmed
+        writeTextAtomic(ctx, DAY_DETAILS_FILE, familyDayDetailsToJson(curMap))
+        dayDetailsState.value = curMap
     }
 
     fun remove(ctx: Context, pairId: String): List<FamilyMember> = synchronized(lock) {
         val next = ensureLoaded(ctx).filterNot { it.pairId == pairId }
-        writeAtomic(ctx, next)
+        writeTextAtomic(ctx, FILE_NAME, familyMembersToJson(next))
         state.value = next
+        val curMap = ensureDayDetailsLoaded(ctx)
+        if (curMap.containsKey(pairId)) {
+            val nextMap = curMap - pairId
+            writeTextAtomic(ctx, DAY_DETAILS_FILE, familyDayDetailsToJson(nextMap))
+            dayDetailsState.value = nextMap
+        }
         next
     }
 
@@ -123,7 +170,7 @@ object FamilyStore {
         val cur = ensureRingLogsLoaded(ctx)
         if (cur.any { it.id == entry.id && it.direction == entry.direction }) return@synchronized
         val next = (listOf(entry) + cur).take(30)
-        writeRingLogsAtomic(ctx, next)
+        writeTextAtomic(ctx, RING_LOG_FILE, ringLogsToJson(next))
         ringLogState.value = next
     }
 
@@ -134,9 +181,11 @@ object FamilyStore {
         }
 
     fun clearAll(ctx: Context) = synchronized(lock) {
-        writeAtomic(ctx, emptyList())
+        writeTextAtomic(ctx, FILE_NAME, familyMembersToJson(emptyList()))
         state.value = emptyList()
-        writeRingLogsAtomic(ctx, emptyList())
+        writeTextAtomic(ctx, RING_LOG_FILE, ringLogsToJson(emptyList()))
         ringLogState.value = emptyList()
+        writeTextAtomic(ctx, DAY_DETAILS_FILE, familyDayDetailsToJson(emptyMap()))
+        dayDetailsState.value = emptyMap()
     }
 }
