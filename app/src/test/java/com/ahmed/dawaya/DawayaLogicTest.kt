@@ -112,4 +112,31 @@ class DawayaLogicTest {
         assertTrue(compareVersions("1.0.2", "1.0.3") < 0)
         assertTrue(compareVersions("2.0", "1.9.9") > 0)
     }
+
+    @Test fun widgetFocusDoseAndAdherenceStreak() {
+        val m = med(times = listOf(8 * 60, 20 * 60))
+        val today = start.plusDays(2)
+        val todayDoses = dosesForDate(m, today, zone)
+        // Before 8:00 -> upcoming 8:00 dose
+        val morning = todayDoses[0] - 30 * 60_000L
+        assertEquals(todayDoses[0], focusDoseForToday(listOf(m), emptyList(), today, morning, zone)!!.scheduledAt)
+        // At 10:00 (8:00 overdue, 20:00 upcoming) -> prefers overdue 8:00 dose
+        val midMorning = todayDoses[0] + 2 * 3600_000L
+        assertEquals(todayDoses[0], focusDoseForToday(listOf(m), emptyList(), today, midMorning, zone)!!.scheduledAt)
+        // Once 8:00 is taken -> picks upcoming 20:00 dose
+        val logsTakenFirst = listOf(DoseLog(1, 1, todayDoses[0], DoseStatus.TAKEN, takenAt = midMorning))
+        assertEquals(todayDoses[1], focusDoseForToday(listOf(m), logsTakenFirst, today, midMorning, zone)!!.scheduledAt)
+        // Once both are taken -> null (all done)
+        val logsAllToday = logsTakenFirst + DoseLog(2, 1, todayDoses[1], DoseStatus.TAKEN, takenAt = midMorning)
+        assertNull(focusDoseForToday(listOf(m), logsAllToday, today, midMorning, zone))
+
+        // Streak: 3 consecutive days (start, start+1, today) all taken -> streak = 3
+        val all3DaysLogs = (0L..2L).flatMap { d ->
+            dosesForDate(m, start.plusDays(d), zone).map { at ->
+                DoseLog(0, 1, at, DoseStatus.TAKEN, takenAt = at)
+            }
+        }
+        val endOfToday = todayDoses[1] + 60_000L
+        assertEquals(3, adherenceStreak(listOf(m), all3DaysLogs, today, endOfToday, zone))
+    }
 }

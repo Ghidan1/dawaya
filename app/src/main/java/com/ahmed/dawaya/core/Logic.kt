@@ -269,3 +269,41 @@ fun compareVersions(a: String, b: String): Int {
     }
     return 0
 }
+
+/** Consecutive days (ending today or yesterday) with all due doses taken. */
+fun adherenceStreak(
+    meds: List<Medication>,
+    logs: List<DoseLog>,
+    today: LocalDate,
+    now: Long,
+    zone: ZoneId
+): Int {
+    var streak = 0
+    for (offset in 0..30) {
+        val date = today.minusDays(offset.toLong())
+        val due = doseInstances(meds, logs, date, date, zone).filter { it.effectiveAt <= now }
+        if (due.isEmpty()) {
+            if (offset == 0) continue else break
+        }
+        if (due.all { it.taken }) streak++ else break
+    }
+    return streak
+}
+
+/**
+ * Single focus dose for the compact Next Dose widget:
+ * prefers the earliest missed/overdue dose today, otherwise the earliest upcoming dose today.
+ */
+fun focusDoseForToday(
+    meds: List<Medication>,
+    logs: List<DoseLog>,
+    today: LocalDate,
+    now: Long,
+    zone: ZoneId
+): DoseInstance? {
+    val remaining = doseInstances(meds, logs, today, today, zone)
+        .filter { !it.taken && !it.skipped }
+    if (remaining.isEmpty()) return null
+    val overdue = remaining.filter { it.effectiveAt <= now }.minByOrNull { it.effectiveAt }
+    return overdue ?: remaining.minByOrNull { it.effectiveAt }
+}
