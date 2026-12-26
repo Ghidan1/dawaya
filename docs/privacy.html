@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>سياسة الخصوصية — دوايا (Dawaya)</title>
+<meta name="description" content="سياسة الخصوصية لتطبيق دوايا (Dawaya) لمتابعة مواعيد الأدوية.">
+<style>
+  :root{--p:#0A4D7A;--s:#E1F0F8;--bg:#F7FAFC;--ink:#1A2B36;--muted:#526572}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.8}
+  header{background:var(--p);color:#fff;padding:24px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  header h1{margin:0;font-size:22px}
+  header a{color:#fff;text-decoration:none;font-size:14px;opacity:.9}
+  button{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:7px 14px;cursor:pointer;font-size:13px}
+  main{max-width:760px;margin:28px auto;padding:0 20px 48px}
+  .card{background:#fff;border-radius:18px;padding:22px;box-shadow:0 4px 18px rgba(10,77,122,.06);margin-bottom:16px}
+  h2{color:var(--p);margin:0 0 8px;font-size:18px}
+  p,li{color:var(--muted);font-size:15px}
+  ul{padding-inline-start:20px;margin:8px 0}
+  footer{text-align:center;color:var(--muted);font-size:13px;padding:20px}
+  footer a{color:var(--p)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 data-en="Dawaya — Privacy Policy">دوايا — سياسة الخصوصية</h1>
+    <a href="./" data-en="← Back to Dawaya">→ العودة لصفحة دوايا</a>
+  </div>
+  <button id="langBtn">🌐 English</button>
+</header>
+<main>
+  <div class="card">
+    <h2 data-en="1. Offline by default (No account, no ads, no trackers)">1. أوفلاين بشكل افتراضي (بدون حساب ولا إعلانات ولا تتبع)</h2>
+    <p data-en="Dawaya (com.ahmed.dawaya) is designed to keep your medication and dose schedule strictly on your device. By default, no personal or medical data leaves your phone, and there are no ads, no analytics SDKs, and no third-party trackers. Internet access is used only for the optional GitHub release update check.">صُمّم تطبيق دوايا (com.ahmed.dawaya) لحفظ بيانات أدويتك وجرعاتك على موبايلك فقط. بشكل افتراضي، لا تغادر أي بيانات شخصية أو طبية جهازك، ولا توجد أي إعلانات أو أدوات تتبّع أو تحليلات. يُستخدم الإنترنت فقط للتحقق الاختياري من التحديثات عبر GitHub.</p>
+  </div>
+
+  <div class="card">
+    <h2 data-en="2. Optional Family Sync (Explicit opt-in only)">2. ميزة العائلة الاختيارية (بموافقة صريحة فقط)</h2>
+    <p data-en="If you explicitly turn on the optional Family feature, Dawaya uses Firebase Anonymous Authentication and Cloud Firestore to link two phones using a short-lived 10-minute code — with no email, phone number, or account.">إذا قمت بتفعيل ميزة «العائلة» اختياريًا، يستخدم دوايا تسجيل الدخول المجهول (Firebase Anonymous Auth) وCloud Firestore لربط موبايلين بكود مؤقت لمدة 10 دقائق — بدون إيميل أو رقم هاتف أو حساب.</p>
+    <ul>
+      <li data-en="Synced data (minimum only): anonymous UID, your chosen nickname, today's dose slots (scheduled time, status, and medication name or optional generic labels like Dose 1, 2…), and optional Ring-now consent/request.">البيانات المتزامنة (الحد الأدنى فقط): معرّف مجهول، الاسم المستعار الذي تختاره، جرعات اليوم فقط (الميعاد، الحالة، واسم الدواء أو أسماء عامة مثل «الجرعة 1، 2…» اختياريًا)، وموافقة/طلب «رنّ الآن» الاختياري.</li>
+      <li data-en="Never synced: medication notes, pill stock counts, full multi-day history, phone numbers, emails, contacts, or location.">لا يتم إرساله أبدًا: الملاحظات، رصيد الأقراص/المخزون، السجل التاريخي الكامل، أرقام الهواتف، الإيميلات، جهات الاتصال، أو الموقع الجغرافي.</li>
+      <li data-en="Full control & immediate deletion: unlinking a member, stopping sharing, or turning off Family immediately deletes synced remote documents and local cache, returning the app to 100% offline mode.">تحكم كامل وحذف فوري: فك الربط أو إيقاف المشاركة أو إيقاف ميزة العائلة يمسح البيانات المتزامنة فورًا ويعيد التطبيق لوضع أوفلاين 100%.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 data-en="3. Permissions">3. الصلاحيات المستخدمة</h2>
+    <ul>
+      <li data-en="Notifications & Exact Alarms: to deliver dose reminders and optional family missed-dose alerts on time.">الإشعارات والمنبهات الدقيقة: لإرسال تذكيرات الجرعات وتنبيهات العائلة في ميعادها.</li>
+      <li data-en="Do-Not-Disturb & Full-Screen Intent (optional): used only if you explicitly enable Ring-now on your phone so a linked family member can alert you for a missed dose even in silent/vibrate mode.">عدم الإزعاج وإشعارات ملء الشاشة (اختياري): تُستخدم فقط إذا فعّلت «السماح بالرنين على موبايلي» بموافقتك الصريحة.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 data-en="4. Backups & Contact">4. النسخ الاحتياطي والتواصل</h2>
+    <p data-en="Backups are plain JSON files exported and stored by you on your own device. Dawaya is a reminder tool only and is not a substitute for professional medical advice. For privacy questions or data deletion inquiries, contact the developer via GitHub: https://github.com/Ghidan1/dawaya">النسخ الاحتياطي عبارة عن ملف JSON تحفظه وتشاركه بنفسك على جهازك. دوايا أداة تذكير فقط وليس بديلًا عن استشارة الطبيب أو الصيدلي. لأي استفسار حول الخصوصية أو حذف البيانات، يمكنك التواصل مع المطوّر عبر GitHub: <a href="https://github.com/Ghidan1/dawaya">github.com/Ghidan1/dawaya</a>.</p>
+  </div>
+</main>
+<footer><span data-en="Last updated: December 2026 · Dawaya by Ahmed Ghidan">آخر تحديث: ديسمبر 2026 · دوايا — أحمد غيضان</span></footer>
+<script>
+  const btn = document.getElementById('langBtn');
+  let en = false;
+  document.querySelectorAll('[data-en]').forEach(el => { el.dataset.ar = el.innerHTML; });
+  btn.onclick = () => {
+    en = !en;
+    document.documentElement.lang = en ? 'en' : 'ar';
+    document.documentElement.dir = en ? 'ltr' : 'rtl';
+    btn.textContent = en ? '🌐 العربية' : '🌐 English';
+    document.querySelectorAll('[data-en]').forEach(el => {
+      el.innerHTML = en ? el.dataset.en : el.dataset.ar;
+    });
+  };
+</script>
+</body>
+</html>

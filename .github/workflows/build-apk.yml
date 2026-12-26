@@ -28,44 +28,57 @@ jobs:
         env:
           DAWAYA_KEYSTORE_B64: ${{ secrets.DAWAYA_KEYSTORE_B64 }}
         run: echo "$DAWAYA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dawaya.keystore"
-      - name: Test and build APK
+      - name: Test and build Release APK + Play Store AAB
         env:
           DAWAYA_KEYSTORE_PATH: ${{ runner.temp }}/dawaya.keystore
           DAWAYA_KEYSTORE_PASSWORD: ${{ secrets.DAWAYA_KEYSTORE_PASSWORD }}
-        run: gradle testDebugUnitTest assembleDebug --stacktrace
-      - name: Verify APK
+        run: gradle testDebugUnitTest assembleRelease bundleRelease --stacktrace
+      - name: Verify Release APK
         run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          ls -lh "$APK"
+          APK=app/build/outputs/apk/release/app-release.apk
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          ls -lh "$APK" "$AAB"
           AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt2"
-          "$AAPT" dump badging "$APK" | grep -E "^(package|application|launchable-activity)"
+          BADGING=$("$AAPT" dump badging "$APK")
+          echo "$BADGING" | grep -E "^(package|application|launchable-activity)"
+          if echo "$BADGING" | grep -q "application-debuggable"; then
+            echo "ERROR: Release APK must not be debuggable!" >&2
+            exit 1
+          fi
           "$AAPT" dump permissions "$APK" || true
-          echo "INTERNET permission is expected since v1.1.0 (update check only)"
           "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 "$APK" | tail -2
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" | head -5
-          sha256sum "$APK"
-      - name: Rename APK to Dawaya.apk
-        run: cp app/build/outputs/apk/debug/app-debug.apk Dawaya.apk && ls -lh Dawaya.apk
-      - name: Upload APK
+          sha256sum "$APK" "$AAB"
+      - name: Rename Release APK and AAB
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Dawaya.apk
+          cp app/build/outputs/bundle/release/app-release.aab Dawaya-PlayStore.aab
+          ls -lh Dawaya.apk Dawaya-PlayStore.aab
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dawaya-debug-apk
+          name: dawaya-release-apk
           path: Dawaya.apk
+          if-no-files-found: error
+      - name: Upload Play Store AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dawaya-play-store-aab
+          path: Dawaya-PlayStore.aab
           if-no-files-found: error
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.0
-          name: Dawaya v1.6.0 — دوايا
+          tag_name: v1.6.1
+          name: Dawaya v1.6.1 — دوايا
           body: |
-            دوايا v1.6.0 — تحديث كبير لميزة العائلة الاختيارية + الرنين الفوري عند فوات الجرعة + تحسينات موثوقية:
+            دوايا v1.6.1 — نسخة إنتاج رسمية (Release) موقّعة ومخفّضة الحجم:
 
-            - تصميم جديد هادئ لشاشة العائلة: كارت بروفايل واحد لكل فرد (حرف الاسم، شارة الحالة، سطر واحد لحالة اليوم والجرعة الجاية)، والضغط على الكارت يفتح ملف اليوم الكامل بكل الأدوية والجرعات وآخر وقت تحديث، مع طيّ الإعدادات في قسم واحد هادئ أسفل الشاشة.
-            - ميزة «رنّ الآن» عند فوات جرعة: يظهر زرار الرنين فقط لو جرعة فاتت، ويرنّ على موبايل فرد العائلة بصوت عالي وشاشة كاملة وزر إيقاف واضح حتى في الصامت والاهتزاز (بعد موافقته الصريحة مرة واحدة، مع دعم تجاوز عدم الإزعاج وإشعارات ملء الشاشة على Android 14+، وإيقاف تلقائي بعد 30 ثانية، وحد أقصى 3 مرات يوميًا، وسجل رنين على الموبايلين، ومن غير أي سيرفر مدفوع).
-            - تحسينات موثوقية: إعادة تشغيل مستمعات العائلة تلقائيًا بعد إعادة تشغيل الموبايل، إظهار اسم المراقب عند الرنين، منع تكرار سجلات الجرعات، وحل مشكلة عدم فتح شاشة الرنين على Android 14+.
-            - الحفاظ على كل المميزات السابقة: جرعات النهاردة، التنبيهات الدقيقة، الودجت التفاعلية، سجل الالتزام، النسخ الاحتياطي، الوضع الليلي و8 ثيمات. بدون تفعيل العائلة يظل التطبيق أوفلاين (عدا التحقق الاختياري من التحديثات).
+            - تحويل البناء إلى نسخة Release رسمية غير قابلة للتصحيح (non-debuggable) لثقة أعلى وفحص أسرع في Google Play Protect، مع تجهيز حزمة Play Store (.aab) وصفحة سياسة خصوصية مستقلة.
+            - نفس مفتاح التوقيع — يتثبّت مباشرة كتحديث فوق v1.6.0 أو أي نسخة سابقة من غير مسح بياناتك أو فك روابط العائلة.
+            - يشمل كل مميزات v1.6.0: شاشة العائلة الجديدة الهادئة (كروت بروفايل + تفاصيل اليوم + إعدادات مطوية)، ميزة «رنّ الآن» عند فوات الجرعة (بموافقة صريحة وإيقاف تلقائي بعد 30 ثانية وحد أقصى 3 مرات يوميًا)، والملخص اليومي الهادئ.
 
-            حدود بصراحة: على ColorOS وXiaomi فعّل التشغيل التلقائي وخلي البطارية بدون قيود لدوايا واسمح بالتنبيهات الدقيقة. لو أندرويد قفل التطبيق تمامًا في الخلفية (Deep Doze) فالرنين بيحتاج التطبيق يكون شغال أو مفتوح في الخلفية لأنه على خطة Firebase المجانية. دوايا متابع تذكير بس، مش بديل عن إرشادات الطبيب أو الصيدلي.
+            ملاحظة عند التثبيت خارج Play Store: لو ظهر إشعار Google Play Protect («App scan recommended»)، اضغط «فحص التطبيق / Scan app» عشان جوجل تفحص النسخة وتأكد إنها آمنة 100%.
           files: |
             Dawaya.apk
           fail_on_unmatched_files: true
