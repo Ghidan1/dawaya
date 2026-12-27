@@ -122,6 +122,7 @@ object FamilyStore {
         writeTextAtomic(ctx, FILE_NAME, familyMembersToJson(next))
         state.value = next
         recordDayDetailLocked(ctx, member)
+        com.ahmed.dawaya.DawayaWidgets.refreshFamily(ctx)
         next
     }
 
@@ -163,6 +164,7 @@ object FamilyStore {
             writeTextAtomic(ctx, DAY_DETAILS_FILE, familyDayDetailsToJson(nextMap))
             dayDetailsState.value = nextMap
         }
+        com.ahmed.dawaya.DawayaWidgets.refreshFamily(ctx)
         next
     }
 
@@ -187,5 +189,6 @@ object FamilyStore {
         ringLogState.value = emptyList()
         writeTextAtomic(ctx, DAY_DETAILS_FILE, familyDayDetailsToJson(emptyMap()))
         dayDetailsState.value = emptyMap()
+        com.ahmed.dawaya.DawayaWidgets.refreshFamily(ctx)
     }
 }

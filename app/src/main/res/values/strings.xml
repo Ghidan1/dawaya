@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">دوايا</string>
-    <string name="widget_label">دوايا — الجرعة الجاية</string>
+    <string name="widget_label">دوايا — جرعات النهاردة</string>
+    <string name="widget_next_dose_label">دوايا — الجرعة الجاية</string>
+    <string name="widget_family_label">دوايا — اطمئن على العيلة</string>
+    <string name="widget_adherence_label">دوايا — الالتزام والمخزون</string>
 </resources>

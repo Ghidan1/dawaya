@@ -55,6 +55,18 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
+        <receiver android:name=".NextDoseWidget" android:exported="true" android:label="@string/widget_next_dose_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next_dose_info" />
+        </receiver>
+        <receiver android:name=".FamilyStatusWidget" android:exported="true" android:label="@string/widget_family_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_family_info" />
+        </receiver>
+        <receiver android:name=".AdherenceStockWidget" android:exported="true" android:label="@string/widget_adherence_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_adherence_stock_info" />
+        </receiver>
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="com.ahmed.dawaya.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />

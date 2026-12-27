@@ -38,8 +38,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val requestedTab = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleTabIntent(intent)
         Notify.ensureChannel(this)
         if (Prefs(this).familyEnabled) {
             FamilyNotify.ensureChannel(this)
@@ -63,7 +66,27 @@ class MainActivity : ComponentActivity() {
             }
             catch (e: Throwable) { Log.e("MainActivity", "Failed to reschedule alarms", e) }
         }
-        setContent { DawayaApp() }
+        setContent {
+            DawayaApp(
+                requestedTab = requestedTab,
+                onTabHandled = { requestedTab.value = null }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleTabIntent(intent)
+    }
+
+    private fun handleTabIntent(intent: Intent?) {
+        val t = intent?.getIntExtra(EXTRA_OPEN_TAB, -1) ?: -1
+        if (t in 0..4) requestedTab.value = t
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TAB = "open_tab"
     }
 }
 
@@ -136,11 +159,7 @@ class DawayaWidget : AppWidgetProvider() {
 
     companion object {
         fun refresh(ctx: Context) {
-            val mgr = AppWidgetManager.getInstance(ctx)
-            val ids = mgr.getAppWidgetIds(ComponentName(ctx, DawayaWidget::class.java))
-            if (ids.isNotEmpty()) ctx.sendBroadcast(
-                Intent(ctx, DawayaWidget::class.java).setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
+            DawayaWidgets.refreshAll(ctx)
         }
     }
 }

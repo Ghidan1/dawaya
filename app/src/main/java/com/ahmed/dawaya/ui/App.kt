@@ -121,7 +121,10 @@ private fun minuteText(minute: Int, ar: Boolean): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DawayaApp() {
+fun DawayaApp(
+    requestedTab: kotlinx.coroutines.flow.StateFlow<Int?>? = null,
+    onTabHandled: () -> Unit = {}
+) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var lang by remember { mutableStateOf(prefs.lang) }
@@ -145,9 +148,10 @@ fun DawayaApp() {
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 MainScreen(ar,
-                    onLang = { lang = it; prefs.lang = it },
+                    onLang = { lang = it; prefs.lang = it; DawayaWidget.refresh(ctx) },
                     dark = dark, onDark = { dark = it; prefs.dark = it },
-                    themeId = themeId, onTheme = { themeId = it; prefs.theme = it })
+                    themeId = themeId, onTheme = { themeId = it; prefs.theme = it },
+                    requestedTab = requestedTab, onTabHandled = onTabHandled)
             }
         }
     }
@@ -155,7 +159,9 @@ fun DawayaApp() {
 
 @Composable
 private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onDark: (Boolean) -> Unit,
-                       themeId: String, onTheme: (String) -> Unit) {
+                       themeId: String, onTheme: (String) -> Unit,
+                       requestedTab: kotlinx.coroutines.flow.StateFlow<Int?>? = null,
+                       onTabHandled: () -> Unit = {}) {
     val ctx = LocalContext.current
     val dao = remember { DawayaDb.get(ctx).dao() }
     val meds by dao.medsFlow().collectAsState(initial = emptyList())
@@ -163,6 +169,13 @@ private fun MainScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean, onD
     val medItems = meds.map { it.toItem() }
     val logItems = logs.map { it.toItem() }
     var tab by remember { mutableIntStateOf(0) }
+    val deepLinkTab = requestedTab?.collectAsState()?.value
+    LaunchedEffect(deepLinkTab) {
+        if (deepLinkTab != null && deepLinkTab in 0..4) {
+            tab = deepLinkTab
+            onTabHandled()
+        }
+    }
     var editing by remember { mutableStateOf<Medication?>(null) }
     var adding by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -523,14 +536,7 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
     val adh = adherence(week, now)
     val dueWeek = week.filter { it.effectiveAt <= now }
     val takenWeek = dueWeek.count { it.taken }
-    // Streak: consecutive days (ending today/yesterday) with all due doses taken.
-    var streak = 0
-    for (offset in 0..30) {
-        val date = today.minusDays(offset.toLong())
-        val due = doseInstances(meds, logs, date, date, zone).filter { it.effectiveAt <= now }
-        if (due.isEmpty()) { if (offset == 0) continue else break }
-        if (due.all { it.taken }) streak++ else break
-    }
+    val streak = adherenceStreak(meds, logs, today, now, zone)
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text(if (ar) "سجل الالتزام" else "Adherence log", fontSize = 26.sp,
             fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -569,7 +575,7 @@ private fun LogScreen(ar: Boolean, meds: List<Medication>, logs: List<DoseLog>, 
                         color = Color.Gray)
                     if (streak > 0) {
                         Spacer(Modifier.height(10.dp))
-                        Box(Modifier.weight(1f).background(
+                        Box(Modifier.background(
                                 if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                                 else Color.White.copy(alpha = 0.75f),
                                 RoundedCornerShape(999.dp))

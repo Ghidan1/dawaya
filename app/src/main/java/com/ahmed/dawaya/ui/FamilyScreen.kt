@@ -1424,7 +1424,7 @@ private fun FamilyMemberProfileView(
                             if (dark) Color(0xFFB0BEC5) else Color(0xFF455A64)
                         )
                         FamilyDoseState.SKIPPED -> Triple(
-                            if (ar) "اتأجلت" else "Skipped",
+                            if (ar) "اتخطت" else "Skipped",
                             if (dark) Color(0xFF2B2F33) else Color(0xFFECEFF1),
                             Color.Gray
                         )
