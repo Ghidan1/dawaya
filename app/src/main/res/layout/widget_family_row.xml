@@ -3,22 +3,40 @@
     android:id="@+id/family_row_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:layoutDirection="rtl"
+    android:layout_marginBottom="6dp"
+    android:background="@drawable/widget_inner_card"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingTop="5dp"
-    android:paddingBottom="5dp">
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp">
+    <TextView
+        android:id="@+id/family_row_avatar"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:background="@drawable/widget_avatar_bg"
+        android:gravity="center"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold"
+        android:textSize="16sp"
+        android:textColor="#FFFFFF" />
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
+        android:layout_marginStart="10dp"
         android:orientation="vertical">
         <TextView
             android:id="@+id/family_row_name"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="start"
+            android:textAlignment="viewStart"
             android:fontFamily="sans-serif-medium"
             android:textStyle="bold"
-            android:textSize="15sp"
+            android:textSize="15.5sp"
             android:textColor="#FFFFFF"
             android:maxLines="1"
             android:ellipsize="end" />
@@ -26,9 +44,12 @@
             android:id="@+id/family_row_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:gravity="start"
+            android:textAlignment="viewStart"
             android:fontFamily="sans-serif"
             android:textSize="12sp"
-            android:textColor="#D9FFFFFF"
+            android:textColor="#D9EBF8"
             android:maxLines="1"
             android:ellipsize="end" />
     </LinearLayout>
@@ -38,12 +59,13 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:background="@drawable/widget_pill_neutral"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
+        android:paddingStart="11dp"
+        android:paddingEnd="11dp"
         android:paddingTop="4dp"
         android:paddingBottom="4dp"
         android:fontFamily="sans-serif-medium"
-        android:textSize="12sp"
+        android:textStyle="bold"
+        android:textSize="11.5sp"
         android:textColor="#FFFFFF"
         android:maxLines="1" />
 </LinearLayout>
