@@ -41,7 +41,17 @@ private fun foodShortLabel(food: FoodRelation, ar: Boolean): String = when (food
     FoodRelation.NONE -> ""
 }
 
-/** Compact 2x2 widget showing the single next (or overdue) dose with one large Taken button. */
+private fun widgetFormLabel(form: DoseForm, ar: Boolean): String = when (form) {
+    DoseForm.TABLET -> if (ar) "قرص" else "tablet"
+    DoseForm.HALF_TABLET -> if (ar) "نص قرص" else "half tablet"
+    DoseForm.CAPSULE -> if (ar) "كبسولة" else "capsule"
+    DoseForm.SPOON -> if (ar) "معلقة" else "spoon"
+    DoseForm.DROPS -> if (ar) "نقط" else "drops"
+    DoseForm.INJECTION -> if (ar) "حقنة" else "injection"
+    DoseForm.INHALER -> if (ar) "بخاخ" else "inhaler"
+}
+
+/** Compact widget showing the single next (or overdue) dose with time badge, food pill, and one large Taken button. */
 class NextDoseWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
@@ -68,6 +78,8 @@ class NextDoseWidget : AppWidgetProvider() {
                             R.id.next_widget_header,
                             if (ar) "دوايا 💊" else "Dawaya 💊"
                         )
+                        views.setViewVisibility(R.id.next_widget_food_pill, View.GONE)
+                        views.setViewVisibility(R.id.next_widget_time, View.GONE)
                         views.setTextViewText(
                             R.id.next_widget_name,
                             when {
@@ -98,15 +110,23 @@ class NextDoseWidget : AppWidgetProvider() {
                                 if (ar) "⏰ الجرعة الجاية" else "⏰ Next dose"
                             }
                         )
-                        views.setTextViewText(R.id.next_widget_name, focus.med.name)
-                        val time = Instant.ofEpochMilli(focus.effectiveAt).atZone(zone).format(fmt)
                         val food = foodShortLabel(focus.med.food, ar)
-                        val meta = if (food.isEmpty()) time else "$time · $food"
-                        views.setTextViewText(R.id.next_widget_meta, meta)
+                        if (food.isNotEmpty()) {
+                            views.setViewVisibility(R.id.next_widget_food_pill, View.VISIBLE)
+                            views.setTextViewText(R.id.next_widget_food_pill, food)
+                        } else {
+                            views.setViewVisibility(R.id.next_widget_food_pill, View.GONE)
+                        }
+                        views.setTextViewText(R.id.next_widget_name, focus.med.name)
+                        val doseMeta = "${formatAmount(focus.med.amount)} × ${widgetFormLabel(focus.med.form, ar)}"
+                        views.setTextViewText(R.id.next_widget_meta, doseMeta)
+                        val time = Instant.ofEpochMilli(focus.effectiveAt).atZone(zone).format(fmt)
+                        views.setViewVisibility(R.id.next_widget_time, View.VISIBLE)
+                        views.setTextViewText(R.id.next_widget_time, time)
                         views.setViewVisibility(R.id.next_widget_action, View.VISIBLE)
                         views.setTextViewText(
                             R.id.next_widget_action,
-                            if (ar) "أخدتها ✓" else "Taken ✓"
+                            if (ar) "✓  أخدتها" else "✓  Taken"
                         )
                         val toggle = Intent(context, WidgetToggleReceiver::class.java)
                             .setAction(WidgetToggleReceiver.ACTION_TOGGLE)
@@ -132,7 +152,7 @@ class NextDoseWidget : AppWidgetProvider() {
     }
 }
 
-/** Home-screen widget showing linked family members' today dose status at a glance. */
+/** Home-screen widget showing linked family members' today dose status inside frosted avatar cards. */
 class FamilyStatusWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
@@ -157,7 +177,11 @@ class FamilyStatusWidget : AppWidgetProvider() {
                     )
                     views.setTextViewText(
                         R.id.family_widget_title,
-                        if (ar) "دوايا 👨‍👩‍👧  اطمئن على العيلة" else "Dawaya 👨‍👩‍👧  Family"
+                        if (ar) "👨‍👩‍👧 اطمئن على العيلة" else "👨‍👩‍👧 Family"
+                    )
+                    views.setTextViewText(
+                        R.id.family_widget_brand,
+                        if (ar) "دوايا" else "Dawaya"
                     )
                     val openFamilyPi = openAppTabPendingIntent(context, 8300 + id, 2)
                     views.setOnClickPendingIntent(R.id.family_widget_root, openFamilyPi)
@@ -198,7 +222,15 @@ class FamilyStatusWidget : AppWidgetProvider() {
                                 FamilyMemberBadge.STALE ->
                                     (if (ar) "بانتظار" else "Waiting") to R.drawable.widget_pill_neutral
                             }
+                            val initial = member.name.trim().firstOrNull()?.uppercase() ?: "?"
+                            val avatarBg = if (badge == FamilyMemberBadge.MISSED) {
+                                R.drawable.widget_avatar_missed_bg
+                            } else {
+                                R.drawable.widget_avatar_bg
+                            }
                             val row = RemoteViews(context.packageName, R.layout.widget_family_row)
+                            row.setTextViewText(R.id.family_row_avatar, initial)
+                            row.setInt(R.id.family_row_avatar, "setBackgroundResource", avatarBg)
                             row.setTextViewText(R.id.family_row_name, member.name)
                             row.setTextViewText(R.id.family_row_status, statusLine)
                             row.setTextViewText(R.id.family_row_badge, pillText)
@@ -218,7 +250,7 @@ class FamilyStatusWidget : AppWidgetProvider() {
     }
 }
 
-/** Compact 2x2 widget showing weekly adherence %, streak, and any low-stock warning. */
+/** Home-screen widget showing weekly adherence %, horizontal progress bar, streak pill, and low-stock warning. */
 class AdherenceStockWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
@@ -233,6 +265,7 @@ class AdherenceStockWidget : AppWidgetProvider() {
                 val now = System.currentTimeMillis()
                 val week = doseInstances(meds, logs, today.minusDays(6), today, zone)
                 val adh = adherence(week, now)
+                val pctInt = ((adh ?: 0.0) * 100).toInt().coerceIn(0, 100)
                 val dueWeek = week.filter { it.effectiveAt <= now }
                 val takenWeek = dueWeek.count { it.taken }
                 val streak = adherenceStreak(meds, logs, today, now, zone)
@@ -248,8 +281,9 @@ class AdherenceStockWidget : AppWidgetProvider() {
                     )
                     views.setTextViewText(
                         R.id.adh_widget_pct,
-                        if (adh == null) "—" else "${(adh * 100).toInt()}%"
+                        if (adh == null) "—" else "$pctInt%"
                     )
+                    views.setProgressBar(R.id.adh_widget_progress, 100, if (adh == null) 0 else pctInt, false)
                     if (streak > 0) {
                         views.setViewVisibility(R.id.adh_widget_streak, View.VISIBLE)
                         views.setTextViewText(
@@ -277,7 +311,7 @@ class AdherenceStockWidget : AppWidgetProvider() {
                                 else "$takenWeek of ${dueWeek.size} doses this week"
                             }
                         )
-                        views.setTextColor(R.id.adh_widget_stock, 0xD9FFFFFF.toInt())
+                        views.setTextColor(R.id.adh_widget_stock, 0xFFD9EBF8.toInt())
                     }
                     manager.updateAppWidget(id, views)
                 }
