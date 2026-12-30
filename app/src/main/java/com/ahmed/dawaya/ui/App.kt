@@ -1371,357 +1371,445 @@ private fun SettingsScreen(ar: Boolean, onLang: (String) -> Unit, dark: Boolean,
             })
     }
 
+    var showThemes by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
+    var showReliability by remember { mutableStateOf(false) }
+    var friendly by remember { mutableStateOf(prefs.friendlyReminder) }
+    var autoUpd by remember { mutableStateOf(prefs.autoUpdate) }
+    val currentTheme = DawayaThemes.firstOrNull { it.id == themeId } ?: DawayaThemes[0]
+    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+
+    if (showThemes) {
+        AlertDialog(onDismissRequest = { showThemes = false },
+            title = { Text(if (ar) "اختر السمة" else "Choose theme") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    DawayaThemes.forEach { t ->
+                        Row(Modifier.fillMaxWidth()
+                                .clickable { onTheme(t.id); showThemes = false }
+                                .padding(vertical = 12.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box {
+                                Box(Modifier.size(22.dp).offset(x = 30.dp)
+                                    .background(t.soft, CircleShape)
+                                    .border(1.5.dp, Color.White, CircleShape))
+                                Box(Modifier.size(22.dp).offset(x = 15.dp)
+                                    .background(t.bright, CircleShape)
+                                    .border(1.5.dp, Color.White, CircleShape))
+                                Box(Modifier.size(22.dp)
+                                    .background(t.primary, CircleShape)
+                                    .border(1.5.dp, Color.White, CircleShape))
+                            }
+                            Spacer(Modifier.width(60.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(if (ar) t.arName else t.enName, fontWeight = FontWeight.Bold)
+                                Text(t.enName, color = Color.Gray, fontSize = 13.sp)
+                            }
+                            if (t.id == themeId)
+                                Text("✓", color = if (LocalDark.current) t.bright else t.primary,
+                                    fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemes = false }) {
+                    Text(if (ar) "إغلاق" else "Close") }
+            })
+    }
+
+    if (showReminders) {
+        ModalBottomSheet(onDismissRequest = { showReminders = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                .verticalScroll(rememberScrollState())) {
+                Text(if (ar) "🔔 التنبيهات" else "🔔 Reminders", fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(18.dp))
+                @Composable
+                fun ChoiceRow(title: String, options: List<Pair<Int, String>>, selected: Int,
+                              onPick: (Int) -> Unit) {
+                    Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        options.forEach { (value, label) ->
+                            val on = value == selected
+                            Box(Modifier.weight(1f).background(
+                                    if (on) LocalTheme.current.primary else MaterialTheme.colorScheme.surface,
+                                    RoundedCornerShape(999.dp))
+                                .clickable { onPick(value) }
+                                .padding(horizontal = 2.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                Text(label,
+                                    color = if (on) Color.White else if (LocalDark.current) MaterialTheme.colorScheme.onSurface else Color(0xFF33454F),
+                                    fontSize = 14.sp, maxLines = 1,
+                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                val minLabel = { m: Int ->
+                    when {
+                        m == 0 -> if (ar) "بدون" else "Off"
+                        m == 60 -> if (ar) "ساعة" else "1 hour"
+                        else -> if (ar) "$m دقيقة" else "$m min"
+                    }
+                }
+                ChoiceRow(if (ar) "🔔 تنبيه قبل الجرعة" else "🔔 Remind before dose",
+                    listOf(0, 5, 10, 15, 30).map { it to minLabel(it) }, preMin) {
+                    preMin = it; prefs.preMinutes = it
+                    scope.launch(Dispatchers.IO) { Notify.rescheduleAll(ctx) }
+                }
+                ChoiceRow(if (ar) "🔁 إعادة التذكير لو مردتش" else "🔁 Repeat if no response",
+                    listOf(0, 10, 15, 30, 60).map { it to minLabel(it) }, repMin) {
+                    repMin = it; prefs.repeatMinutes = it
+                }
+                if (repMin > 0) {
+                    ChoiceRow(if (ar) "عدد مرات الإعادة" else "Repeat count",
+                        listOf(1, 2, 3, 5).map { it to
+                            if (ar) when (it) { 1 -> "مرة"; 2 -> "مرتين"; else -> "$it مرات" }
+                            else "$it×" }, repCount) {
+                        repCount = it; prefs.repeatCount = it
+                    }
+                    Card(colors = CardDefaults.cardColors(containerColor = softSurface()),
+                        shape = RoundedCornerShape(16.dp)) {
+                        Text(if (ar)
+                            "مثال: جرعة 10:00" +
+                            (if (preMin > 0) "، تنبيه قبلها بـ$preMin دقيقة" else "") +
+                            "، ولو مردتش نكرر كل $repMin دقيقة " +
+                            (if (repCount == 1) "مرة واحدة" else "$repCount مرات") +
+                            " وبعدين نسكت. زرار «أجلها» بيأجل $repMin دقيقة."
+                            else "Example: 10:00 dose" +
+                            (if (preMin > 0) ", reminded $preMin min before" else "") +
+                            ", repeated every $repMin min ×$repCount if no response. " +
+                            "Snooze postpones $repMin min.",
+                            Modifier.padding(14.dp),
+                            color = if (LocalDark.current) MaterialTheme.colorScheme.onSurface else Color(0xFF33454F))
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                Button(onClick = { showReminders = false },
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = LocalTheme.current.primary)) {
+                    Text(if (ar) "تمام" else "Done", fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold, color = Color.White)
+                }
+                Spacer(Modifier.height(28.dp))
+            }
+        }
+    }
+
+    val reminderSummary = if (ar)
+        (if (preMin > 0) "قبل بـ$preMin د" else "بدون مبكر") +
+        (if (repMin > 0) " · إعادة كل $repMin د " +
+            (if (repCount == 1) "مرة" else if (repCount == 2) "مرتين" else "$repCount مرات")
+         else " · بدون إعادة")
+    else
+        (if (preMin > 0) "$preMin min before" else "No early") +
+        (if (repMin > 0) " · repeat ${repMin}m ×$repCount" else " · no repeat")
+
+    @Composable
+    fun GroupLabel(text: String) {
+        Text(
+            text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.Gray,
+            modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)
+        )
+    }
+
+    @Composable
+    fun RowIcon(emoji: String) {
+        Box(
+            Modifier.size(36.dp).background(softSurface(), RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center
+        ) { Text(emoji, fontSize = 17.sp) }
+    }
+
+    @Composable
+    fun MiniPill(text: String, onClick: () -> Unit) {
+        Box(
+            Modifier
+                .background(softSurface(), RoundedCornerShape(999.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text(if (ar) "الإعدادات" else "Settings", fontSize = 26.sp,
             fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(if (ar) "اللغة" else "Language")
-            Row {
-                FilterChip(selected = ar, onClick = { onLang("ar") }, colors = chipColors(), label = { Text("العربية") })
-                Spacer(Modifier.width(8.dp))
-                FilterChip(selected = !ar, onClick = { onLang("en") }, colors = chipColors(), label = { Text("English") })
-            }
-        }
-        SettingSwitch(if (ar) "الوضع الليلي" else "Dark mode", dark) { onDark(it) }
-        Spacer(Modifier.height(10.dp))
+
+        // Group 1: Appearance & Comfort
+        GroupLabel(if (ar) "المظهر والراحة" else "Appearance & comfort")
         Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = softSurface()),
-            border = if (senior) androidx.compose.foundation.BorderStroke(1.5.dp, LocalTheme.current.bright) else null,
-            modifier = Modifier.fillMaxWidth().clickable { onSenior(!senior) }
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier.size(44.dp).background(LocalTheme.current.primary, RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center
-                ) { Text("👓", fontSize = 21.sp) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (ar) "وضع كبار السن" else "Senior mode",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        if (ar) "خطوط وأزرار أكبر وتبسيط شاشة اليوم بدون زحمة"
-                        else "Larger text & buttons with a simpler Today screen",
-                        color = Color.Gray,
-                        fontSize = 13.sp
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(checked = senior, onCheckedChange = onSenior)
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        // Compact theme row (like the reference): icon, name, color dots, chevron.
-        var showThemes by remember { mutableStateOf(false) }
-        val currentTheme = DawayaThemes.firstOrNull { it.id == themeId } ?: DawayaThemes[0]
-        Card(shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth().clickable { showThemes = true }) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).background(softSurface(), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center) { Text("🎨", fontSize = 20.sp) }
-                Spacer(Modifier.width(12.dp))
-                Text(if (ar) "السمة" else "Theme", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Spacer(Modifier.weight(1f))
-                // three overlapping color dots of the current theme
-                Box {
-                    Box(Modifier.size(20.dp).offset(x = 28.dp)
-                        .background(currentTheme.soft, CircleShape)
-                        .border(1.5.dp, Color.White, CircleShape))
-                    Box(Modifier.size(20.dp).offset(x = 14.dp)
-                        .background(currentTheme.bright, CircleShape)
-                        .border(1.5.dp, Color.White, CircleShape))
-                    Box(Modifier.size(20.dp)
-                        .background(currentTheme.primary, CircleShape)
-                        .border(1.5.dp, Color.White, CircleShape))
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                // Language
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("🌐")
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (ar) "اللغة" else "Language", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f))
+                    Row(
+                        Modifier.background(softSurface(), RoundedCornerShape(10.dp)).padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .background(
+                                    if (ar) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onLang("ar") }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text("العربية", fontSize = 13.sp,
+                                fontWeight = if (ar) FontWeight.Bold else FontWeight.Normal,
+                                color = if (ar) MaterialTheme.colorScheme.primary else Color.Gray)
+                        }
+                        Box(
+                            Modifier
+                                .background(
+                                    if (!ar) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onLang("en") }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text("EN", fontSize = 13.sp,
+                                fontWeight = if (!ar) FontWeight.Bold else FontWeight.Normal,
+                                color = if (!ar) MaterialTheme.colorScheme.primary else Color.Gray)
+                        }
+                    }
                 }
-                Spacer(Modifier.width(56.dp))
-                Text(if (ar) currentTheme.arName else currentTheme.enName, color = Color.Gray)
-                Spacer(Modifier.width(6.dp))
-                Text(if (ar) "‹" else "›", color = Color.Gray, fontSize = 20.sp)
+                HorizontalDivider(color = dividerColor)
+                // Dark mode
+                Row(
+                    Modifier.fillMaxWidth().clickable { onDark(!dark) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("🌙")
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (ar) "الوضع الليلي" else "Dark mode", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f))
+                    Switch(checked = dark, onCheckedChange = onDark)
+                }
+                HorizontalDivider(color = dividerColor)
+                // Senior mode
+                Row(
+                    Modifier.fillMaxWidth().clickable { onSenior(!senior) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("👓")
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (ar) "وضع كبار السن" else "Senior mode", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(
+                            if (ar) "خطوط وأزرار أكبر وتبسيط شاشة اليوم"
+                            else "Larger text & buttons with simpler Today screen",
+                            color = Color.Gray, fontSize = 12.sp
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(checked = senior, onCheckedChange = onSenior)
+                }
+                HorizontalDivider(color = dividerColor)
+                // Theme
+                Row(
+                    Modifier.fillMaxWidth().clickable { showThemes = true }.padding(vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("🎨")
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (ar) "السمة" else "Theme", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f))
+                    Box(Modifier.size(16.dp).background(currentTheme.primary, CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape))
+                    Spacer(Modifier.width(4.dp))
+                    Box(Modifier.size(16.dp).background(currentTheme.bright, CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (ar) currentTheme.arName else currentTheme.enName, color = Color.Gray, fontSize = 13.sp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (ar) "‹" else "›", color = Color.Gray, fontSize = 20.sp)
+                }
             }
         }
-        if (showThemes) {
-            AlertDialog(onDismissRequest = { showThemes = false },
-                title = { Text(if (ar) "اختر السمة" else "Choose theme") },
-                text = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        DawayaThemes.forEach { t ->
-                            Row(Modifier.fillMaxWidth()
-                                    .clickable { onTheme(t.id); showThemes = false }
-                                    .padding(vertical = 12.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Box {
-                                    Box(Modifier.size(22.dp).offset(x = 30.dp)
-                                        .background(t.soft, CircleShape)
-                                        .border(1.5.dp, Color.White, CircleShape))
-                                    Box(Modifier.size(22.dp).offset(x = 15.dp)
-                                        .background(t.bright, CircleShape)
-                                        .border(1.5.dp, Color.White, CircleShape))
-                                    Box(Modifier.size(22.dp)
-                                        .background(t.primary, CircleShape)
-                                        .border(1.5.dp, Color.White, CircleShape))
+
+        Spacer(Modifier.height(16.dp))
+
+        // Group 2: Reminders
+        GroupLabel(if (ar) "التنبيهات" else "Reminders")
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { showReminders = true }.padding(vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("🔔")
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (ar) "تنبيهات الجرعات" else "Dose reminders", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(reminderSummary, color = Color.Gray, fontSize = 12.sp)
+                    }
+                    Text(if (ar) "‹" else "›", color = Color.Gray, fontSize = 20.sp)
+                }
+                HorizontalDivider(color = dividerColor)
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        friendly = !friendly; prefs.friendlyReminder = friendly; scheduleFriendlyReminder(ctx)
+                    }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("💊")
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (ar) "تذكير لطيف" else "Friendly check-in", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(if (ar) "11 ص · 5 ع · 11 م" else "11 AM · 5 PM · 11 PM", color = Color.Gray, fontSize = 12.sp)
+                    }
+                    Switch(checked = friendly, onCheckedChange = {
+                        friendly = it; prefs.friendlyReminder = it; scheduleFriendlyReminder(ctx)
+                    })
+                }
+                HorizontalDivider(color = dividerColor)
+                // Collapsible reliability row
+                Row(
+                    Modifier.fillMaxWidth().clickable { showReliability = !showReliability }.padding(vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("⚙️")
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (ar) "ضمان وصول التنبيهات" else "Reminder reliability", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(if (ar) "إعدادات النظام · التنبيهات الدقيقة" else "System settings · Exact alarms",
+                            color = Color.Gray, fontSize = 12.sp)
+                    }
+                    Text(if (showReliability) "▴" else "▾", color = Color.Gray, fontSize = 18.sp)
+                }
+                androidx.compose.animation.AnimatedVisibility(showReliability) {
+                    Column(Modifier.padding(bottom = 12.dp)) {
+                        Text(
+                            if (ar) "فعّل «التشغيل التلقائي» وخلي البطارية «بدون قيود» واسمح بالتنبيهات الدقيقة عشان التنبيهات توصل في ميعادها."
+                            else "Allow auto-start, set battery to unrestricted, and allow exact alarms so reminders arrive on time.",
+                            color = Color.Gray, fontSize = 12.5.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MiniPill(if (ar) "⚙️ إعدادات النظام" else "⚙️ System settings") {
+                                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + ctx.packageName)))
+                            }
+                            MiniPill(if (ar) "⏰ التنبيهات الدقيقة" else "⏰ Exact alarms") {
+                                try {
+                                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                        Uri.parse("package:" + ctx.packageName)))
+                                } catch (e: Exception) {
+                                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:" + ctx.packageName)))
                                 }
-                                Spacer(Modifier.width(60.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(if (ar) t.arName else t.enName, fontWeight = FontWeight.Bold)
-                                    Text(t.enName, color = Color.Gray, fontSize = 13.sp)
-                                }
-                                if (t.id == themeId)
-                                    Text("✓", color = if (LocalDark.current) t.bright else t.primary,
-                                        fontWeight = FontWeight.Bold, fontSize = 20.sp)
                             }
                         }
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showThemes = false }) {
-                        Text(if (ar) "إغلاق" else "Close") }
-                })
-        }
-        // Flexible reminders live in a bottom sheet behind one calm row.
-        var showReminders by remember { mutableStateOf(false) }
-        val reminderSummary = if (ar)
-            (if (preMin > 0) "قبل الجرعة بـ$preMin دقيقة" else "بدون تنبيه مبكر") +
-            (if (repMin > 0) " · إعادة كل $repMin دقيقة " +
-                (if (repCount == 1) "مرة" else if (repCount == 2) "مرتين" else "$repCount مرات")
-             else " · بدون إعادة")
-        else
-            (if (preMin > 0) "$preMin min before" else "No early reminder") +
-            (if (repMin > 0) " · repeat every $repMin min ×$repCount" else " · no repeat")
-        Card(shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth().clickable { showReminders = true }) {
-            Row(Modifier.fillMaxWidth().padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).background(softSurface(), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center) { Text("🔔", fontSize = 21.sp) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(if (ar) "التنبيهات" else "Reminders",
-                        fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(reminderSummary, color = Color.Gray, fontSize = 14.sp)
                 }
-                Text(if (ar) "‹" else "›", color = Color.Gray, fontSize = 22.sp)
             }
         }
-        Spacer(Modifier.height(14.dp))
-        if (showReminders) {
-            ModalBottomSheet(onDismissRequest = { showReminders = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-                    .verticalScroll(rememberScrollState())) {
-                    Text(if (ar) "🔔 التنبيهات" else "🔔 Reminders", fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(18.dp))
-                    // Flexible reminders: lead time, repeat interval, repeat count.
-                    @Composable
-                    fun ChoiceRow(title: String, options: List<Pair<Int, String>>, selected: Int,
-                                  onPick: (Int) -> Unit) {
-                        Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            options.forEach { (value, label) ->
-                                val on = value == selected
-                                Box(Modifier.weight(1f).background(
-                                        if (on) LocalTheme.current.primary else MaterialTheme.colorScheme.surface,
-                                        RoundedCornerShape(999.dp))
-                                    .clickable { onPick(value) }
-                                    .padding(horizontal = 2.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text(label,
-                                        color = if (on) Color.White else if (LocalDark.current) MaterialTheme.colorScheme.onSurface else Color(0xFF33454F),
-                                        fontSize = 14.sp, maxLines = 1,
-                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+
+        Spacer(Modifier.height(16.dp))
+
+        // Group 3: Data & Updates
+        GroupLabel(if (ar) "البيانات والتحديث" else "Data & updates")
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("📦")
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (ar) "النسخ الاحتياطي" else "Backup", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MiniPill(if (ar) "تصدير" else "Export") {
+                            exportLauncher.launch("dawaya-backup.json")
+                        }
+                        MiniPill(if (ar) "استيراد" else "Import") {
+                            importLauncher.launch(arrayOf("application/json", "text/plain"))
+                        }
+                    }
+                }
+                HorizontalDivider(color = dividerColor)
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        autoUpd = !autoUpd; prefs.autoUpdate = autoUpd
+                    }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("🔄")
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (ar) "التحديث التلقائي" else "Auto-update", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f))
+                    Switch(checked = autoUpd, onCheckedChange = { autoUpd = it; prefs.autoUpdate = it })
+                }
+                HorizontalDivider(color = dividerColor)
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RowIcon("🌐")
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (ar) "حول دوايا" else "About Dawaya", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MiniPill(if (ar) "تحقق من تحديث" else "Check update") {
+                            message = if (ar) "بنبص على تحديث…" else "Checking…"
+                            scope.launch {
+                                val rel = Update.check(ctx, force = true)
+                                message = when {
+                                    rel == null -> if (ar) "انت على أحدث نسخة ✓" else "You're up to date ✓"
+                                    else -> if (ar) "في تحديث ${rel.version}، اقفل وافتح التطبيق هيظهرلك"
+                                            else "Update ${rel.version} available; reopen the app"
                                 }
                             }
                         }
-                        Spacer(Modifier.height(16.dp))
-                    }
-                    val minLabel = { m: Int ->
-                        when {
-                            m == 0 -> if (ar) "بدون" else "Off"
-                            m == 60 -> if (ar) "ساعة" else "1 hour"
-                            else -> if (ar) "$m دقيقة" else "$m min"
+                        MiniPill(if (ar) "الصفحة" else "Web") {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://ghidan1.github.io/dawaya/")))
                         }
-                    }
-                    ChoiceRow(if (ar) "🔔 تنبيه قبل الجرعة" else "🔔 Remind before dose",
-                        listOf(0, 5, 10, 15, 30).map { it to minLabel(it) }, preMin) {
-                        preMin = it; prefs.preMinutes = it
-                        scope.launch(Dispatchers.IO) { Notify.rescheduleAll(ctx) }
-                    }
-                    ChoiceRow(if (ar) "🔁 إعادة التذكير لو مردتش" else "🔁 Repeat if no response",
-                        listOf(0, 10, 15, 30, 60).map { it to minLabel(it) }, repMin) {
-                        repMin = it; prefs.repeatMinutes = it
-                    }
-                    if (repMin > 0) {
-                        ChoiceRow(if (ar) "عدد مرات الإعادة" else "Repeat count",
-                            listOf(1, 2, 3, 5).map { it to
-                                if (ar) when (it) { 1 -> "مرة"; 2 -> "مرتين"; else -> "$it مرات" }
-                                else "$it×" }, repCount) {
-                            repCount = it; prefs.repeatCount = it
-                        }
-                        Card(colors = CardDefaults.cardColors(containerColor = softSurface()),
-                            shape = RoundedCornerShape(16.dp)) {
-                            Text(if (ar)
-                                "مثال: جرعة 10:00" +
-                                (if (preMin > 0) "، تنبيه قبلها بـ$preMin دقيقة" else "") +
-                                "، ولو مردتش نكرر كل $repMin دقيقة " +
-                                (if (repCount == 1) "مرة واحدة" else "$repCount مرات") +
-                                " وبعدين نسكت. زرار «أجلها» بيأجل $repMin دقيقة."
-                                else "Example: 10:00 dose" +
-                                (if (preMin > 0) ", reminded $preMin min before" else "") +
-                                ", repeated every $repMin min ×$repCount if no response. " +
-                                "Snooze postpones $repMin min.",
-                                Modifier.padding(14.dp),
-                                color = if (LocalDark.current) MaterialTheme.colorScheme.onSurface else Color(0xFF33454F))
-                        }
-                        Spacer(Modifier.height(16.dp))
-                    }
-                    Button(onClick = { showReminders = false },
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LocalTheme.current.primary)) {
-                        Text(if (ar) "تمام" else "Done", fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                    Spacer(Modifier.height(28.dp))
-                }
-            }
-        }
-        var friendly by remember { mutableStateOf(prefs.friendlyReminder) }
-        SettingSwitch(if (ar) "تذكير لطيف 11ص · 5ع · 11م 💊" else "Friendly reminder 11am · 5pm · 11pm 💊", friendly) {
-            friendly = it; prefs.friendlyReminder = it
-            scheduleFriendlyReminder(ctx)
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(if (ar) "عشان التنبيهات توصل في ميعادها على موبايلك:"
-             else "So reminders arrive on time:", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text(if (ar)
-            "فعّل «التشغيل التلقائي» لدوايا وخلي البطارية «بدون قيود» من إعدادات الموبايل، واسمح بالتنبيهات الدقيقة. من غير كده النظام ممكن يأخر التنبيه أو يوقفه."
-            else "Allow auto-start, set battery to unrestricted, and allow exact alarms, or the system may delay reminders.",
-            color = Color.Gray)
-        Spacer(Modifier.height(10.dp))
-        @Composable
-        fun SegPair(leftIcon: String, leftLabel: String, onLeft: () -> Unit,
-                    rightIcon: String, rightLabel: String, onRight: () -> Unit) {
-            Card(shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = softSurface()),
-                modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clickable { onLeft() }.padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(leftIcon, fontSize = 22.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(leftLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-                    Box(Modifier.width(1.5.dp).fillMaxHeight(0.65f)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
-                    Column(Modifier.weight(1f).clickable { onRight() }.padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(rightIcon, fontSize = 22.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(rightLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
         }
-        SegPair("⚙️", if (ar) "إعدادات النظام" else "System settings", {
-                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + ctx.packageName)))
-            }, "⏰", if (ar) "التنبيهات الدقيقة" else "Exact alarms", {
-                try {
-                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                        Uri.parse("package:" + ctx.packageName)))
-                } catch (e: Exception) {
-                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + ctx.packageName)))
-                }
-            })
-        Spacer(Modifier.height(22.dp))
-        Text(if (ar) "النسخ الاحتياطي" else "Backup", fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
-        Card(shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = softSurface()),
-            modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable {
-                        exportLauncher.launch("dawaya-backup.json")
-                    }.padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("📤", fontSize = 22.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(if (ar) "تصدير نسخة" else "Export",
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary)
-                }
-                Box(Modifier.width(1.5.dp).fillMaxHeight(0.65f)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
-                Column(Modifier.weight(1f).clickable {
-                        importLauncher.launch(arrayOf("application/json", "text/plain"))
-                    }.padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("📥", fontSize = 22.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(if (ar) "استيراد نسخة" else "Import",
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        var autoUpd by remember { mutableStateOf(prefs.autoUpdate) }
-        SettingSwitch(if (ar) "التحديث التلقائي" else "Auto-update", autoUpd) {
-            autoUpd = it; prefs.autoUpdate = it
-        }
-        Spacer(Modifier.height(8.dp))
-        SegPair("🌐", if (ar) "صفحة التطبيق" else "App page", {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://ghidan1.github.io/dawaya/")))
-            }, "🔄", if (ar) "تحقق من تحديث" else "Check update", {
-                message = if (ar) "بنبص على تحديث…" else "Checking…"
-                scope.launch {
-                    val rel = Update.check(ctx, force = true)
-                    message = when {
-                        rel == null -> if (ar) "انت على أحدث نسخة ✓" else "You're up to date ✓"
-                        else -> if (ar) "في تحديث ${rel.version}، اقفل وافتح التطبيق هيظهرلك"
-                                else "Update ${rel.version} available; reopen the app"
-                    }
-                }
-            })
+
         message?.let {
             Spacer(Modifier.height(12.dp))
             Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(18.dp))
         Text(if (ar)
             "دوايا متابع ومساعد تذكير بس، مش بديل عن إرشادات الطبيب أو الصيدلي. كل بياناتك على موبايلك، والإنترنت للتحقق من التحديثات فقط — وميزة العائلة اختيارية وتُرسل حالة جرعات اليوم فقط عند تفعيلها."
             else "Dawaya is a reminder tracker only, not a substitute for your doctor or pharmacist. All data stays on your phone and internet is for update checks only — optional Family sync sends today's minimal dose status only if you turn it on.",
-            color = Color.Gray, fontSize = 14.sp)
-    }
-}
-
-@Composable
-private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+            color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        Spacer(Modifier.height(20.dp))
     }
 }
