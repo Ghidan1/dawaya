@@ -116,6 +116,7 @@ class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("dawaya_prefs", Context.MODE_PRIVATE)
     var lang: String get() = p.getString("lang", "ar") ?: "ar"; set(v) = p.edit().putString("lang", v).apply()
     var dark: Boolean get() = p.getBoolean("dark", false); set(v) = p.edit().putBoolean("dark", v).apply()
+    var seniorMode: Boolean get() = p.getBoolean("senior_mode", false); set(v) = p.edit().putBoolean("senior_mode", v).apply()
     // Flexible reminders (migrates old on/off toggles: off -> 0 minutes)
     var preMinutes: Int
         get() = if (p.contains("preMin")) p.getInt("preMin", 5)
